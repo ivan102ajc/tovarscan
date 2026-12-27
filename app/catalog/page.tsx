@@ -14,6 +14,7 @@ export default async function CatalogPage({
     typeof params[k] === "string" ? params[k].slice(0, 160) : "";
   const raw = get("q").trim();
   const q = correctQuery(raw);
+  const demo = get("demo") === "1";
   const selected = marketplaces.filter(
     (m) =>
       params.sources === undefined || get("sources").split(",").includes(m),
@@ -23,7 +24,7 @@ export default async function CatalogPage({
     ? (get("sort") as SortOption)
     : "relevance";
   const responses = await Promise.all(
-    marketplaceAdapters.map((adapter) => adapter.search(q)),
+    marketplaceAdapters.map((adapter) => adapter.search(q, demo)),
   );
   const results = responses
     .flat()
@@ -31,6 +32,7 @@ export default async function CatalogPage({
   return (
     <Catalog
       key={JSON.stringify(params)}
+      demo={demo}
       raw={raw}
       query={q}
       initial={selected}

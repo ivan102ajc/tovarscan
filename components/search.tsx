@@ -6,7 +6,7 @@ import {
   catalogPath,
   marketplaces,
   popularQueries,
-  products,
+  offers,
 } from "@/lib/mock-data";
 import { correctQuery } from "@/lib/search";
 import { remember } from "@/lib/store";
@@ -24,7 +24,9 @@ const options = [
   ...new Set([
     ...watches,
     ...popularQueries,
-    ...products.flatMap((p) => [p.title, p.characteristics.Бренд]),
+    ...offers.flatMap((p) =>
+      [p.title, p.characteristics.Бренд].filter(Boolean),
+    ),
   ]),
 ];
 type Speech = {

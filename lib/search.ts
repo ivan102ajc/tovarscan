@@ -112,13 +112,19 @@ function matches(
   p: Product,
   { tokens, min, max }: ReturnType<typeof queryData>,
 ) {
-  if (p.price < min || p.price > max) return false;
+  if (
+    p.price === null
+      ? min > 0 || max < Infinity
+      : p.price < min || p.price > max
+  )
+    return false;
   const traits = Object.entries(p.characteristics).flatMap(([k, v]) =>
     v === "Нет" ? [] : [k, v],
   );
   const fields = words(
     [
       p.title,
+      p.sourceId,
       p.description,
       p.keywords,
       p.category,
@@ -161,31 +167,57 @@ export function searchProducts(
   const score = (p: Product) => {
     switch (sort) {
       case "cheap":
-        return -p.price;
+        return -(p.price ?? Infinity);
       case "expensive":
-        return p.price;
+        return p.price ?? -1;
       case "discount":
         return p.discount;
       case "rating":
-        return p.rating;
+        return p.rating ?? -1;
       case "reviews":
-        return p.reviewsCount;
+        return p.reviewsCount ?? -1;
       case "delivery":
-        return -p.days;
+        return -(p.days ?? Infinity);
       case "new":
         return Date.parse(p.updatedAt);
       case "popular":
-        return p.reviewsCount * p.rating;
+        return (p.reviewsCount ?? p.ratingsCount ?? 0) * (p.rating ?? 0);
       default:
         return (
+          Number(p.sourceId === q) * 40 +
+          Number(p.price !== null) * 2 +
           Number(normalize(p.title).startsWith(q)) * 10 +
           Number(normalize(p.title).includes(q)) * 5 +
-          Number(normalize(p.characteristics.Бренд) === q) * 4 +
-          p.rating / 2
+          Number(normalize(p.characteristics.Бренд || "") === q) * 4 +
+          (p.rating ?? 0) / 2
         );
     }
   };
-  return list
+  const ordered = list
     .filter((p) => matches(p, parsed))
     .sort((a, b) => score(b) - score(a));
+  // For a broad category query put the best match from every marketplace first.
+  // Then return every other offer in relevance order. Explicit sorts never interleave.
+  if (
+    sort !== "relevance" ||
+    ![
+      "",
+      "часы",
+      "смартфон",
+      "телефон",
+      "кроссовки",
+      "одежда",
+      "куртка",
+      "наушники",
+    ].includes(q)
+  )
+    return ordered;
+  const first: Product[] = [],
+    rest: Product[] = [];
+  const seen = new Set<string>();
+  for (const p of ordered) {
+    (seen.has(p.marketplace) ? rest : first).push(p);
+    seen.add(p.marketplace);
+  }
+  return [...first, ...rest];
 }

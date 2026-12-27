@@ -632,18 +632,138 @@ h2 {
 .product-card:hover img {
   transform: scale(1.055);
 }
-.marketplace-badge {
-  position: absolute;
-  left: 11px;
-  top: 12px;
-  max-width: calc(100% - 65px);
-  font-size: 11.5px;
+.card-source {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 25px;
+  flex-wrap: wrap;
+}
+.marketplace-badge,
+.card-source b {
+  font-size: 12px;
+  line-height: 1.35;
   font-weight: 800;
-  background: white;
-  border-radius: 9px;
-  padding: 6px 9px;
-  box-shadow: 0 1px 5px #142b1809;
+  border-radius: 7px;
+  padding: 4px 8px;
+  background: var(--soft);
+  color: #354139;
+}
+.card-source b {
+  background: #e8f8cd;
+  color: #3c581b;
+}
+.market-image {
+  object-fit: contain;
+  mix-blend-mode: multiply;
+}
+.product-image-wrap:has(.market-image) {
+  aspect-ratio: 3/3.8;
+  background: #f6f7f6;
+}
+.list-view .product-image-wrap:has(.market-image) {
+  aspect-ratio: auto;
+}
+.photo-bars {
+  position: absolute;
+  inset: auto 10% 8px;
+  display: flex;
+  gap: 4px;
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.product-image-wrap:hover .photo-bars {
+  opacity: 1;
+}
+.photo-bars i {
+  height: 3px;
+  flex: 1;
+  background: #b1b8b596;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px #ffffff38;
+}
+.photo-bars i.current {
+  background: #344334;
+}
+.price-terms {
+  font-size: 12px;
+  line-height: 1.3;
+  color: #526652;
+  margin-top: -3px;
+  display: block;
+}
+.detail-content .price-terms {
+  margin-top: 5px;
+  font-size: 14px;
+}
+.price.unquoted strong {
+  font-size: clamp(16px, 1.42vw, 21px);
+  line-height: 1.5;
+}
+.demo-notice {
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 18px;
+  font-size: 14px;
+}
+.demo-notice a {
+  text-decoration: underline;
+}
+.seller-line,
+.product-description {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.product-card .product-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  min-height: 2.7em;
+}
+.product-title:hover {
+  color: #417118;
+}
+.list-view .product-card .product-title {
+  display: block;
+  min-height: 0;
+}
+.list-view .product-description {
+  white-space: normal;
+}
+.product-card .product-meta {
+  overflow: hidden;
+}
+.product-card .source-direct {
+  border: none;
+  color: #1a2e20;
+  background: #edf2ee;
+  font-size: 14px;
+}
+.product-card .source-direct:hover {
+  background: var(--lime);
+}
+.product-card:has(.source-direct) .price {
+  align-items: baseline;
+  gap: 6px;
+}
+.product-card .product-body {
+  padding-top: 10px;
+}
+.product-card .product-body .stars {
+  justify-content: flex-start;
+  gap: 4px;
+}
+.product-card .product-body .product-meta > div {
+  justify-content: flex-start;
+}
+.list-view .product-card .product-body {
+  min-width: 0;
 }
 .over-actions {
   position: absolute;
@@ -1531,7 +1651,7 @@ footer p {
     left: 7px;
     top: 10px;
     padding: 5px 7px;
-    max-width: calc(100% - 50px);
+    max-width: 100%;
   }
   .price strong {
     font-size: 19px;
@@ -1609,5 +1729,66 @@ footer p {
   * {
     animation: none !important;
     transition: none !important;
+  }
+}
+@media (max-width: 760px) {
+  .product-card .source-direct {
+    font-size: 13px;
+    gap: 4px;
+    padding-inline: 4px;
+  }
+  .price-terms {
+    font-size: 11px;
+  }
+  .product-card .product-body .price strong {
+    font-size: 19px;
+  }
+  .product-card .product-body .price.unquoted strong {
+    font-size: 16px;
+  }
+  .product-card:has(.source-direct) .price {
+    gap: 4px;
+  }
+  .marketplace-badge {
+    font-size: 11px;
+    max-width: 100%;
+  }
+  .product-card .product-body .stars {
+    font-size: 12px;
+  }
+  .product-card .price s {
+    font-size: 11px;
+  }
+  .product-card .product-meta strong {
+    font-size: 12px;
+  }
+  .product-image-wrap:has(.market-image) .over-actions {
+    top: auto;
+    bottom: 2px;
+    right: 2px;
+    display: flex;
+  }
+  .list-view .product-image-wrap:has(.market-image) .over-actions {
+    justify-content: end;
+  }
+  .photo-bars {
+    display: none;
+  }
+  .product-card .product-meta p {
+    font-size: 12px;
+  }
+  .product-card .product-description {
+    font-size: 12px;
+  }
+  .product-card .source-direct {
+    min-height: 44px;
+  }
+}
+@media (max-width: 405px) {
+  .product-card .product-body .price strong {
+    font-size: 18px;
+  }
+  .product-card .product-body .price b {
+    padding: 2px 3px;
   }
 }

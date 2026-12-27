@@ -1,11 +1,11 @@
 "use client";
 import Link from "next/link";
 import { useList } from "@/lib/store";
-import { products, pluralizeProducts } from "@/lib/mock-data";
+import { allProducts, pluralizeProducts } from "@/lib/mock-data";
 import { Cards } from "@/components/product-card";
 export default function Favorites() {
   const ids = useList("favorites");
-  const items = products.filter((p) => ids.includes(p.id));
+  const items = allProducts.filter((p) => ids.includes(p.id));
   return (
     <div className="container page-shell">
       <div className="subpage-head">

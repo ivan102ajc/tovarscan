@@ -19,11 +19,26 @@ export default function Detail() {
         <Link href="/catalog">Вернуться в каталог</Link>
       </div>
     );
+  const price = p.price;
+  const checked = new Date(p.updatedAt).toLocaleDateString("ru-RU", {
+    timeZone: "Europe/Moscow",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
   const terms = {
-    Продавец: p.seller,
-    Доставка: p.inStock ? p.deliveryDate : "Нет в наличии",
-    Способ: p.deliveryType + (p.isFreeDelivery ? " · бесплатно" : ""),
-    Возврат: p.returns + " после получения",
+    ...(p.sourceId ? { "Артикул на площадке": p.sourceId } : {}),
+    Продавец: p.seller || "На площадке",
+    Доставка:
+      p.inStock === false
+        ? "Нет в наличии"
+        : p.deliveryDate || "Уточните на площадке",
+    ...(p.deliveryType
+      ? { Способ: p.deliveryType + (p.isFreeDelivery ? " · бесплатно" : "") }
+      : {}),
+    Возврат: p.returns
+      ? p.returns + " после получения"
+      : "По условиям площадки",
   };
   return (
     <div className="container page-shell">
@@ -50,7 +65,10 @@ export default function Detail() {
           </div>
         </div>
         <div className="detail-content">
-          <span className="source-label">{p.marketplace}</span>
+          <span className="source-label">
+            {p.marketplace}
+            {!p.isSnapshot && " · Демо"}
+          </span>
           <h1>{p.title}</h1>
           <Stars p={p} />
           <p>{p.description}</p>
@@ -70,15 +88,16 @@ export default function Detail() {
             </a>
           </Button>
           <p className="muted">
-            Демо: откроется поиск модели на площадке. Уточните цену и условия
-            там перед покупкой.
+            {p.isSnapshot
+              ? `Добавлено ${checked} ${p.indexed ? "из открытой выдачи" : "из каталога площадки"}. Цены и доставка могут отличаться в вашем регионе. Проверьте условия и наличие на сайте продавца.`
+              : "Демо: откроется поиск модели на площадке. Цены и условия вымышлены."}
           </p>
           <Actions full id={p.id} />
-          {current === undefined ? (
+          {price === null ? null : current === undefined ? (
             <Button
               variant="outline"
               className="w-full"
-              onClick={() => set(String(Math.round(p.price * 0.9)))}
+              onClick={() => set(String(Math.round(price * 0.9)))}
             >
               <Bell size={17} />
               Следить за ценой
@@ -98,7 +117,17 @@ export default function Detail() {
             ))}
           </dl>
           <h2>Отзывы</h2>
-          {p.reviews.length ? (
+          {p.isSnapshot ? (
+            <a
+              className="back underline"
+              href={p.productUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Смотреть отзывы на {p.marketplace}
+              <ArrowUpRight size={16} />
+            </a>
+          ) : p.reviews.length ? (
             <>
               <p className="muted">Примеры отзывов из демо-каталога</p>
               {p.reviews.map((t) => (

@@ -14,7 +14,7 @@ import { Sources } from "@/components/app-shell";
 import {
   marketplaces,
   catalogPath,
-  products,
+  offers,
   popularQueries,
 } from "@/lib/mock-data";
 import { searchProducts } from "@/lib/search";
@@ -44,31 +44,26 @@ const picks = [
 ];
 const tabs = ["Популярное", "Скидки", "Новинки", "Рекомендуем"];
 const editorial = [
-  ["106", 1],
-  ["91", 0],
-  ["123", 2],
-  ["101", 3],
-  ["94", 4],
-  ["90", 2],
-  ["193", 3],
-  ["128", 0],
-  ["85", 4],
-  ["100", 1],
-] as const;
+  "ym103203286317",
+  "ym4850547951",
+  "ym5080074149",
+  "ym241439927953772544",
+  "mm700006237339_262673",
+  "oz205186622",
+  "ym6033197128",
+  "wb420887690",
+  "ym103759641014",
+  "ym103736244720",
+];
 export default function Home() {
   const { selected, set } = useContext(Sources);
   const [tab, choose] = useState(0),
     [slide, turn] = useState(0);
   const promo = picks[slide];
-  const pool = products.filter(
-    (p) => selected.includes(p.marketplace) && p.inStock,
+  const pool = offers.filter(
+    (p) => selected.includes(p.marketplace) && p.inStock !== false,
   );
-  const top = editorial.flatMap(([img, m]) =>
-    pool.filter(
-      (p) =>
-        p.marketplace === marketplaces[m] && p.images[0] === `/p/${img}-0.webp`,
-    ),
-  );
+  const top = editorial.flatMap((id) => pool.filter((p) => p.id === id));
   const list = [
     ...top,
     ...searchProducts(pool, "", "popular").filter((p) => !top.includes(p)),
@@ -86,7 +81,7 @@ export default function Home() {
       "new",
     ),
     searchProducts(
-      pool.filter((p) => p.isFreeDelivery && p.rating >= 4.5),
+      pool.filter((p) => (p.rating ?? 0) >= 4.5),
       "",
       "rating",
     ),
@@ -203,10 +198,17 @@ export default function Home() {
         <Cards list={items.slice(0, 10)} />
       ) : (
         <div className="empty-state">
-          <h2>Выберите площадки для поиска</h2>
+          <h2>
+            {selected.length
+              ? "В этой подборке нет товаров"
+              : "Выберите площадки для поиска"}
+          </h2>
           <button
             className="button button-dark"
-            onClick={() => set(marketplaces)}
+            onClick={() => {
+              set(marketplaces);
+              choose(0);
+            }}
           >
             Все площадки
           </button>

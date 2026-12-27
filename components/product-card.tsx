@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
@@ -9,7 +10,7 @@ import {
   Truck,
 } from "lucide-react";
 import { useList, flip } from "@/lib/store";
-import { formatPrice, productPath, reviewCount } from "@/lib/mock-data";
+import { formatPrice, productPath, reviewCount, plural } from "@/lib/mock-data";
 import type { Product } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 export function Actions({ id, full = false }: { id: string; full?: boolean }) {
@@ -46,70 +47,144 @@ export function Actions({ id, full = false }: { id: string; full?: boolean }) {
 }
 export function Price({ p }: { p: Product }) {
   return (
-    <div className="price">
-      <strong>{formatPrice(p.price)}</strong>
-      {p.discount > 0 && (
-        <>
-          <s>{formatPrice(p.oldPrice)}</s>
-          <b>−{p.discount}%</b>
-        </>
+    <>
+      <div className={p.price === null ? "price unquoted" : "price"}>
+        <strong>{formatPrice(p.price)}</strong>
+        {p.discount > 0 && p.oldPrice !== null && (
+          <>
+            <s>{formatPrice(p.oldPrice)}</s>
+            <b>−{p.discount}%</b>
+          </>
+        )}
+      </div>
+      {p.isSnapshot && (
+        <small className="price-terms">
+          {p.price === null
+            ? "Откройте предложение"
+            : p.priceNote || "Цена из каталога"}
+        </small>
       )}
-    </div>
+    </>
   );
 }
 export function Stars({ p }: { p: Product }) {
+  if (!p.rating)
+    return p.reviewsCount === 0 ? (
+      <div className="stars">Нет отзывов</div>
+    ) : null;
+  const count =
+    p.reviewsCount != null
+      ? reviewCount(p.reviewsCount)
+      : p.ratingsCount != null
+        ? plural(p.ratingsCount, ["оценка", "оценки", "оценок"])
+        : "";
   return (
     <div className="stars">
       <Star size={15} fill="currentColor" />
-      {p.reviewsCount > 0 ? (
-        <>
-          <b>{p.rating.toFixed(1).replace(".", ",")}</b> ·{" "}
-          {reviewCount(p.reviewsCount)}
-        </>
-      ) : (
-        "Нет отзывов"
-      )}
+      <b>{p.rating.toFixed(1).replace(".", ",")}</b>
+      {count && ` · ${count}`}
     </div>
   );
 }
 export function ProductCard({ product: p }: { product: Product }) {
   const path = productPath(p);
+  const [frame, setFrame] = useState(0);
+  const label =
+    p.marketplace === "AliExpress Россия" ? "AliExpress" : p.marketplace;
+  const status =
+    p.inStock === false
+      ? "Нет в наличии"
+      : p.deliveryDate
+        ? "Доставка " + p.deliveryDate
+        : "";
   return (
     <article className="product-card" data-offer={p.id}>
-      <div className="product-image-wrap">
-        <Link href={path} tabIndex={-1} aria-label={p.title}>
+      <div className="product-image-wrap" onMouseLeave={() => setFrame(0)}>
+        <Link
+          href={path}
+          tabIndex={-1}
+          aria-label={p.title}
+          onMouseMove={(e) => {
+            if (p.images.length > 1) {
+              const box = e.currentTarget.getBoundingClientRect();
+              setFrame(
+                Math.max(
+                  0,
+                  Math.min(
+                    p.images.length - 1,
+                    Math.floor(
+                      ((e.clientX - box.left) / box.width) * p.images.length,
+                    ),
+                  ),
+                ),
+              );
+            }
+          }}
+        >
           <img
             loading="lazy"
-            src={p.images[0]}
+            src={p.images[frame] || p.images[0]}
             alt={p.title}
-            className={/^\/p\/\d/.test(p.images[0]) ? "cutout" : "scene"}
+            className={
+              p.isSnapshot
+                ? "market-image"
+                : /^\/p\/\d/.test(p.images[0])
+                  ? "cutout"
+                  : "scene"
+            }
           />
         </Link>
-        <span className="marketplace-badge">{p.marketplace}</span>
+        {p.images.length > 1 && (
+          <div className="photo-bars" aria-hidden>
+            {p.images.map((src, i) => (
+              <i key={src} className={i === frame ? "current" : ""} />
+            ))}
+          </div>
+        )}
         <Actions id={p.id} />
       </div>
       <div className="product-body">
+        <div className="card-source">
+          <span className="marketplace-badge">{p.marketplace}</span>
+          {!p.isSnapshot && <b>Демо</b>}
+          {p.isNew && p.isSnapshot && <b>Новинка</b>}
+        </div>
         <Price p={p} />
-        <Link className="product-title" href={path}>
+        <Link className="product-title" href={path} title={p.title}>
           {p.title}
         </Link>
         <p className="product-description">{p.description}</p>
         <Stars p={p} />
         <div className="product-meta">
-          <div>
-            <Truck size={15} />
-            <strong>
-              {p.inStock ? "Доставка " + p.deliveryDate : "Нет в наличии"}
-            </strong>
-          </div>
-          <p>{p.deliveryType}</p>
-          <p>Продавец: {p.seller}</p>
+          {status && (
+            <div>
+              <Truck size={15} />
+              <strong>{status}</strong>
+            </div>
+          )}
+          {p.deliveryType && <p>{p.deliveryType}</p>}
+          <p className="seller-line" title={p.seller}>
+            Продавец: {p.seller || "на площадке"}
+          </p>
         </div>
-        <Button asChild variant="outline" className="product-cta">
-          <Link href={path}>
-            Перейти к товару <ArrowUpRight size={16} />
-          </Link>
-        </Button>
+        {p.isSnapshot ? (
+          <a
+            href={p.productUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Перейти к товару на ${p.marketplace}`}
+            className="button product-cta source-direct"
+          >
+            На {label}
+            <ArrowUpRight size={16} />
+          </a>
+        ) : (
+          <Button asChild variant="outline" className="product-cta">
+            <Link href={path}>
+              Перейти к товару <ArrowUpRight size={16} />
+            </Link>
+          </Button>
+        )}
       </div>
     </article>
   );

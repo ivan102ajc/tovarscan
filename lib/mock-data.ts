@@ -1,4 +1,6 @@
 import models from "./models.json";
+import { offers } from "./offers";
+export { offers };
 import type { Category, Marketplace, Product } from "./types";
 
 const sources: Record<Marketplace, [string, string[]]> = {
@@ -207,9 +209,10 @@ function make(marketplace: Marketplace, m: number, i: number): Product {
 export const products = marketplaces.flatMap((m, j) =>
   models.map((_, i) => make(m, j, i)),
 );
+export const allProducts = [...offers, ...products];
 export const categories = (Object.keys(remarks) as Category[]).map((name) => ({
   name,
-  count: products.filter((p) => p.category === name).length,
+  count: offers.filter((p) => p.category === name).length,
 }));
 export const popularQueries = [
   "часы",
@@ -221,10 +224,13 @@ export const popularQueries = [
   "часы до 5000 рублей",
 ];
 export function getProduct(id: string) {
-  return products.find((p) => p.id === id || encodeURIComponent(p.id) === id);
+  return allProducts.find(
+    (p) => p.id === id || encodeURIComponent(p.id) === id,
+  );
 }
 const number = new Intl.NumberFormat("ru-RU");
-export function formatPrice(n: number) {
+export function formatPrice(n: number | null) {
+  if (n === null) return "Цена на площадке";
   return number.format(n) + " ₽";
 }
 export function plural(n: number, forms: string[]) {

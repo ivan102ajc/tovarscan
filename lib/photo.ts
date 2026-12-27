@@ -1,4 +1,4 @@
-import { products } from "./mock-data";
+import { offers } from "./mock-data";
 // Compare a small RGB grid in memory. Uploaded bytes never leave the device.
 async function sample(src: string) {
   const img = new Image();
@@ -7,6 +7,7 @@ async function sample(src: string) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 16;
   const c = canvas.getContext("2d")!;
+  c.imageSmoothingQuality = "high";
   c.fillStyle = "#fff";
   c.fillRect(0, 0, 16, 16);
   c.drawImage(img, 0, 0, 16, 16);
@@ -20,17 +21,25 @@ export async function similarPhotos(file: File) {
   const src = URL.createObjectURL(file);
   try {
     const input = await sample(src);
-    const refs = [...new Set(products.map((p) => p.images[0]))];
-    const distances = await Promise.all(
-      refs.map(async (path) => {
-        const values = await sample(path);
-        const score = values.reduce(
-          (sum, v, i) => sum + (v - input[i]) ** 2,
-          0,
-        );
-        return { key: photoKey(path), score };
-      }),
-    );
+    // One small sprite avoids hundreds of image downloads for a single query.
+    const sprite = new Image();
+    sprite.src = "/matches.png";
+    await sprite.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = sprite.width;
+    canvas.height = sprite.height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    ctx.drawImage(sprite, 0, 0);
+    const distances = offers.map(({ images: [path] }, n) => {
+      const values = ctx.getImageData(
+        (n % 16) * 16,
+        Math.floor(n / 16) * 16,
+        16,
+        16,
+      ).data;
+      const score = values.reduce((sum, v, i) => sum + (v - input[i]) ** 2, 0);
+      return { key: photoKey(path), score };
+    });
     return distances
       .sort((a, b) => a.score - b.score)
       .slice(0, 4)

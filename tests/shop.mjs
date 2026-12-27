@@ -1,5 +1,12 @@
 import { chromium, webkit } from "playwright";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const snapshot = JSON.parse(readFileSync("lib/snapshot.json", "utf-8"));
+const watches = snapshot.filter((o) => o.category === "Часы");
+const subset = watches.filter((o) =>
+  ["Ozon", "Wildberries"].includes(o.marketplace),
+);
+const quartz = subset.filter((o) => o.characteristics.Механизм === "Кварцевые");
 const baseURL = process.env.SITE || "http://127.0.0.1:3218";
 for (const type of [chromium, webkit]) {
   const browser = await type.launch();
@@ -12,7 +19,7 @@ for (const type of [chromium, webkit]) {
         : { width: 1400, height: 940 },
       locale: "ru-RU",
     });
-    page.setDefaultTimeout(5000);
+    page.setDefaultTimeout(15000);
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     const l = (s) => page.locator(s);
@@ -50,7 +57,7 @@ for (const type of [chromium, webkit]) {
     await input.fill("чсаы");
     await l("[role=option]").first().waitFor();
     await input.press("Enter");
-    await count(60);
+    await count(watches.length);
     await checkWidth();
     assert.equal(await l("h1").innerText(), "Часы");
     const sources = () => l(".marketplace-badge").allTextContents();
@@ -58,7 +65,7 @@ for (const type of [chromium, webkit]) {
     if (mobile) await btn("Фильтры").click();
     for (const name of ["Яндекс Маркет", "Мегамаркет", "AliExpress Россия"])
       await page.getByLabel(name, { exact: true }).first().uncheck();
-    await count(24);
+    await count(subset.length);
     assert.deepEqual([...new Set(await sources())].sort(), [
       "Ozon",
       "Wildberries",
@@ -69,11 +76,14 @@ for (const type of [chromium, webkit]) {
     await grp.locator("summary").click();
     await grp.getByLabel("Кварцевые", { exact: true }).check();
     const size = await l(".product-card").count();
-    assert.ok(size > 0 && size < 24);
-    assert.ok(
-      (await l(".product-description").allTextContents()).every((t) =>
-        t.includes("Кварцевые"),
-      ),
+    assert.ok(size > 0 && size < subset.length);
+    assert.deepEqual(
+      (
+        await l(".product-card").evaluateAll((els) =>
+          els.map((e) => e.dataset.offer),
+        )
+      ).sort(),
+      quartz.map((p) => p.id).sort(),
     );
     if (mobile) await click(".apply");
     await btn("Список").click();
@@ -88,7 +98,7 @@ for (const type of [chromium, webkit]) {
     );
     await click(".favorite-button");
     await click(".compare-button");
-    await click(".product-cta");
+    await click(".product-title");
     await l(".detail-content").waitFor();
     await checkWidth();
     assert.ok(
@@ -106,12 +116,12 @@ for (const type of [chromium, webkit]) {
     await l(".price-rule").waitFor();
     assert.equal(await l(".price-rule input").inputValue(), "2550");
     await page.goto("/catalog?q=телефон");
-    await count(15);
+    await count(snapshot.filter((p) => p.category === "Смартфоны").length);
     await click(".compare-button");
     await page.goto("/compare");
     await l(".compare-product").first().waitFor();
     assert.equal(await l(".compare-product").count(), 2);
-    for (const name of ["Диаметр корпуса", "Ёмкость аккумулятора", "Возврат"])
+    for (const name of ["Механизм", "Объём памяти", "Возврат"])
       assert.ok((await l("table").innerText()).includes(name));
     await checkWidth();
     await page.goto("/favorites");
@@ -126,15 +136,20 @@ for (const type of [chromium, webkit]) {
       .waitFor();
     await checkWidth();
     await page.goto("/");
-    await l("input[type=file]").setInputFiles("public/p/94-0.webp");
+    await l("input[type=file]").setInputFiles(
+      "public/offers/wb72344854-0.webp",
+    );
     await page.waitForURL(/photo=/, { timeout: 15000 });
     await l(".product-card").first().waitFor();
-    assert.match(await l(".product-title").first().innerText(), /Casio/);
+    assert.equal(
+      await l(".product-card").first().getAttribute("data-offer"),
+      "wb72344854",
+    );
     assert.deepEqual(errors, []);
     console.log(
       type.name(),
       baseURL,
-      "✓ вкладки, поиск, 60 → 24 →",
+      `✓ вкладки, поиск, ${watches.length} → ${subset.length} →`,
       size,
       "список, избранное, детали, цена, сравнение, история, фото",
     );

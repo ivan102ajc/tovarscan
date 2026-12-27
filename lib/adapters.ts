@@ -1,44 +1,46 @@
-import { products } from "@/lib/mock-data";
+import { offers, products } from "@/lib/mock-data";
 import { searchProducts } from "@/lib/search";
 import type { Marketplace, Product } from "@/lib/types";
 
 export interface MarketplaceAdapter {
   marketplace: Marketplace;
-  search(query: string): Promise<Product[]>;
+  search(query: string, demo?: boolean): Promise<Product[]>;
 }
 
-class MockMarketplaceAdapter implements MarketplaceAdapter {
+class MarketplaceCatalogAdapter implements MarketplaceAdapter {
   constructor(public marketplace: Marketplace) {}
 
-  async search(query: string) {
+  async search(query: string, demo = false) {
     return searchProducts(
-      products.filter((product) => product.marketplace === this.marketplace),
+      (demo ? products : offers).filter(
+        (product) => product.marketplace === this.marketplace,
+      ),
       query,
     );
   }
 }
 
-export class WildberriesAdapter extends MockMarketplaceAdapter {
+export class WildberriesAdapter extends MarketplaceCatalogAdapter {
   constructor() {
     super("Wildberries");
   }
 }
-export class OzonAdapter extends MockMarketplaceAdapter {
+export class OzonAdapter extends MarketplaceCatalogAdapter {
   constructor() {
     super("Ozon");
   }
 }
-export class YandexMarketAdapter extends MockMarketplaceAdapter {
+export class YandexMarketAdapter extends MarketplaceCatalogAdapter {
   constructor() {
     super("Яндекс Маркет");
   }
 }
-export class MegamarketAdapter extends MockMarketplaceAdapter {
+export class MegamarketAdapter extends MarketplaceCatalogAdapter {
   constructor() {
     super("Мегамаркет");
   }
 }
-export class AliExpressAdapter extends MockMarketplaceAdapter {
+export class AliExpressAdapter extends MarketplaceCatalogAdapter {
   constructor() {
     super("AliExpress Россия");
   }

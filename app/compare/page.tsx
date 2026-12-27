@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useList, flip } from "@/lib/store";
 import {
-  products,
+  allProducts,
   formatPrice,
   productPath,
   pluralizeProducts,
@@ -10,20 +10,32 @@ import {
 import type { Product } from "@/lib/types";
 export default function Compare() {
   const ids = useList("compare");
-  const list = products.filter((p) => ids.includes(p.id));
+  const list = allProducts.filter((p) => ids.includes(p.id));
   const keys = new Set(list.flatMap((p) => Object.keys(p.characteristics)));
   const rows: Record<string, (p: Product) => string | number> = {
     Цена: (p) => formatPrice(p.price),
-    Скидка: (p) => p.discount + "%",
+    "Условия цены": (p) =>
+      p.priceNote || (p.isSnapshot ? "На площадке" : "Демо"),
+    Скидка: (p) => (p.oldPrice ? p.discount + "%" : "—"),
     Рейтинг: (p) => p.rating || "—",
-    Отзывы: (p) => p.reviewsCount,
-    Продавец: (p) => p.seller,
+    Оценки: (p) => p.ratingsCount ?? "—",
+    Отзывы: (p) => p.reviewsCount ?? "—",
+    Продавец: (p) => p.seller || "На площадке",
+    Артикул: (p) => p.sourceId || "Демо",
     Площадка: (p) => p.marketplace,
     Доставка: (p) =>
-      p.inStock
-        ? `${p.deliveryDate} · ${p.deliveryType}${p.isFreeDelivery ? " · бесплатно" : ""}`
-        : "Нет в наличии",
-    Возврат: (p) => p.returns,
+      p.inStock === false
+        ? "Нет в наличии"
+        : p.deliveryDate
+          ? [
+              p.deliveryDate,
+              p.deliveryType,
+              p.isFreeDelivery ? "бесплатно" : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : "На площадке",
+    Возврат: (p) => p.returns || "На площадке",
   };
   for (const k of keys) rows[k] = (p) => p.characteristics[k] || "—";
   return (

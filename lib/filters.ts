@@ -21,16 +21,16 @@ export const field = (p: Product, k: string) =>
 export function filterOffers(list: Product[], f: Filters) {
   return list.filter(
     (p) =>
-      p.price >= Number(f.min) &&
-      (!f.max || p.price <= Number(f.max)) &&
-      p.rating >= Number(f.rating) &&
+      (!f.min || (p.price !== null && p.price >= Number(f.min))) &&
+      (!f.max || (p.price !== null && p.price <= Number(f.max))) &&
+      (p.rating ?? 0) >= Number(f.rating) &&
       p.discount >= Number(f.discount) &&
-      p.reviewsCount >= Number(f.count) &&
-      (!f.days || p.days <= Number(f.days)) &&
+      (p.reviewsCount ?? 0) >= Number(f.count) &&
+      (!f.days || (p.days !== null && p.days <= Number(f.days))) &&
       (!f.stock || p.inStock) &&
       (!f.sale || p.discount > 0) &&
       (!f.free || p.isFreeDelivery) &&
-      (!f.reviews || p.reviewsCount > 0) &&
+      (!f.reviews || (p.reviewsCount ?? 0) > 0) &&
       (!f.fresh || p.isNew) &&
       ((!f.pickup && !f.courier) ||
         (f.pickup && /пункт/i.test(p.deliveryType)) ||

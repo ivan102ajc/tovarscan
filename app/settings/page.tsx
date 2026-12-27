@@ -1,11 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useList, usePrice, flip } from "@/lib/store";
-import { products, formatPrice, productPath } from "@/lib/mock-data";
+import { allProducts, formatPrice, productPath } from "@/lib/mock-data";
 import type { Product } from "@/lib/types";
 function PriceRule({ p, paused }: { p: Product; paused: boolean }) {
   const { current, set } = usePrice(p.id);
-  const reached = !paused && p.inStock && Number(current) >= p.price;
+  const reached =
+    !paused && p.inStock && p.price !== null && Number(current) >= p.price;
   return (
     <div className="price-rule">
       <img src={p.images[0]} alt="" />
@@ -26,7 +27,8 @@ function PriceRule({ p, paused }: { p: Product; paused: boolean }) {
           value={current ?? ""}
           onChange={(e) => set(e.target.value.replace(/\D/g, "").slice(0, 9))}
           onBlur={() => {
-            if (!Number(current)) set(String(p.price));
+            if (!Number(current))
+              set(p.price === null ? undefined : String(p.price));
           }}
         />
       </label>
@@ -37,7 +39,7 @@ function PriceRule({ p, paused }: { p: Product; paused: boolean }) {
 export default function Settings() {
   const rules = useList("alerts"),
     paused = useList("preferences").includes("pause");
-  const items = products.filter((p) =>
+  const items = allProducts.filter((p) =>
     rules.some((s) => s.startsWith(p.id + ":")),
   );
   return (
@@ -47,8 +49,9 @@ export default function Settings() {
       </div>
       <p>
         Задайте цену для каждого предложения. Когда она будет достигнута, на
-        колокольчике появится отметка. Настройки сохраняются в этом браузере. В
-        демоверсии нет фоновой рассылки и обновления цен с площадок.
+        колокольчике появится отметка. Настройки сохраняются в этом браузере.
+        Сравнение идёт с сохранённой ценой в каталоге, без фоновых рассылок и
+        автоматической проверки площадок.
       </p>
       <label className="check-row my-5">
         <input

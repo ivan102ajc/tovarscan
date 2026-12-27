@@ -15,7 +15,7 @@ import {
   categories,
   catalogPath,
   marketplaces,
-  products,
+  allProducts,
 } from "@/lib/mock-data";
 import { SearchBox } from "./search";
 import type { Marketplace } from "@/lib/types";
@@ -34,8 +34,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ? 0
     : alerts.filter((rule) => {
         const [id, max] = rule.split(":");
-        return products.some(
-          (p) => p.id === id && p.inStock && p.price <= Number(max),
+        return allProducts.some(
+          (p) =>
+            p.id === id &&
+            p.inStock &&
+            p.price !== null &&
+            p.price <= Number(max),
         );
       }).length;
   const links = [
@@ -82,7 +86,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {c.name}
               </Link>
             ))}
-            <span>Демо-каталог</span>
+            <span title="Не в реальном времени">
+              Каталог на{" "}
+              {new Date(allProducts[0].updatedAt).toLocaleDateString("ru-RU", {
+                timeZone: "Europe/Moscow",
+                day: "numeric",
+                month: "short",
+              })}
+            </span>
           </div>
         </div>
       </header>
@@ -99,8 +110,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link href="/history">История поиска</Link>
           </div>
           <p>
-            Демонстрационные предложения. Цены, фотографии, отзывы и условия
-            покупки приведены для примера.
+            Данные из карточек и открытых каталогов. Цены не обновляются в
+            реальном времени. Условия зависят от региона и способа оплаты.{" "}
+            <Link className="underline" href="/catalog?demo=1">
+              Демо-каталог
+            </Link>
           </p>
         </div>
       </footer>

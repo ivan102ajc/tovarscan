@@ -18,6 +18,7 @@ import { Cards } from "./product-card";
 import { FiltersSidebar } from "./filters-sidebar";
 export function Catalog({
   offers,
+  demo,
   raw,
   query,
   initial,
@@ -26,6 +27,7 @@ export function Catalog({
   mode,
 }: {
   offers: Product[];
+  demo: boolean;
   raw: string;
   query: string;
   initial: Marketplace[];
@@ -39,7 +41,7 @@ export function Catalog({
       ...defaults,
       sale: mode === "sale",
       fresh: mode === "fresh",
-      free: mode === "best",
+      free: false,
       rating: mode === "best" ? "4.5" : "",
     }),
     [sort, order] = useState(sortBy),
@@ -78,6 +80,14 @@ export function Catalog({
       : "Каталог";
   return (
     <div className="container page-shell">
+      {demo && (
+        <div className="demo-notice">
+          Демо-каталог · вымышленные условия и цены.{" "}
+          <Link href={catalogPath(query, selected)}>
+            Вернуться к предложениям площадок
+          </Link>
+        </div>
+      )}
       <div className="catalog-heading">
         <div>
           <div className="subpage-head">
@@ -102,7 +112,9 @@ export function Catalog({
           onSubmit={(e) => {
             e.preventDefault();
             remember(refine.trim());
-            router.push(catalogPath(refine.trim(), selected));
+            router.push(
+              catalogPath(refine.trim(), selected) + (demo ? "&demo=1" : ""),
+            );
           }}
         >
           <Search size={18} />

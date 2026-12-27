@@ -6,6 +6,77 @@ const root = path.resolve(__dirname, "..");
 const { products, marketplaces } = require("../lib/mock-data.ts");
 const { marketplaceAdapters } = require("../lib/adapters.ts");
 const { searchProducts: search } = require("../lib/search.ts");
+test("Основная выдача: ссылки на конкретный артикул и фото из той же карточки, без демо", async () => {
+  const offers = (
+    await Promise.all(marketplaceAdapters.map((a) => a.search("")))
+  ).flat();
+  const routes = [
+    /^www\.wildberries\.ru\/catalog\/(\d+)\/detail\.aspx$/,
+    /^www\.ozon\.ru\/product\/.*-(\d+)\/$/,
+    /^market\.yandex\.ru\/card\/[^/]+\/(\d+)$/,
+    /^megamarket\.ru\/catalog\/details\/.*-(\d+_\d+)\/$/,
+    /^aliexpress\.ru\/item\/(\d+)\.html$/,
+  ];
+  assert.ok(offers.length >= 100);
+  assert.equal(new Set(offers.map((p) => p.id)).size, offers.length);
+  assert.equal(
+    new Set(search(offers, "часы").map((p) => p.marketplace)).size,
+    5,
+  );
+  for (const row of offers) {
+    const u = new URL(row.productUrl);
+    const match = (u.hostname + u.pathname).match(
+      routes[marketplaces.indexOf(row.marketplace)],
+    );
+    assert.ok(match, row.productUrl);
+    assert.equal(match[1], row.sourceId);
+    assert.ok(
+      row.images.length &&
+        row.images.every(
+          (src) =>
+            src.startsWith(`/offers/${row.id}-`) &&
+            existsSync(path.join(root, "public", src)),
+        ),
+    );
+    assert.equal(
+      require("../lib/mock-data.ts").getProduct(row.id).productUrl,
+      row.productUrl,
+    );
+    assert.ok(!products.some((p) => p.id === row.id));
+    assert.equal(row.reviews.length, 0);
+    assert.ok(row.price > 0 || row.price === null);
+    assert.ok(search(offers, row.sourceId).some((p) => p.id === row.id));
+  }
+});
+test("Название и фотографии относятся к исходному предложению, а не к одноимённой модели", () => {
+  const { offers } = require("../lib/mock-data.ts");
+  const source = require("../data/sources.json");
+  assert.equal(offers.length, Object.keys(source).length);
+  for (const p of offers) {
+    const proof = source[p.id];
+    const url = new URL(p.productUrl);
+    assert.equal(p.title, proof.title, p.id);
+    assert.equal(p.images.length, proof.photos.length, p.id);
+    assert.ok(
+      proof.photos.every((photo) => new URL(photo).protocol === "https:"),
+    );
+    if (p.marketplace === "Wildberries") {
+      assert.ok(proof.page.endsWith(`/${p.sourceId}/info/ru/card.json`));
+      assert.ok(
+        proof.photos.every((photo) => photo.includes(`/${p.sourceId}/images/`)),
+      );
+    } else if (p.marketplace === "Яндекс Маркет") {
+      assert.ok(url.searchParams.get("do-waremd5"));
+      assert.equal(url.searchParams.get("buyBoxFallback"), "disable");
+    } else if (p.marketplace === "AliExpress Россия") {
+      assert.match(url.searchParams.get("sku_id"), /^\d+$/);
+    } else assert.equal(proof.page, p.productUrl);
+    if (p.price === null) assert.equal(p.discount, 0);
+  }
+  const casio = offers.find((p) => p.id === "wb72344854");
+  assert.ok(casio.description.includes("MRW-200H-7E"));
+  assert.ok(search(offers, "MRW-200H-7E").some((p) => p.id === casio.id));
+});
 test("Каждый фильтр ограничивает выдачу по своему полю", () => {
   const { filterOffers, defaults } = require("../lib/filters.ts");
   const cases = {
@@ -113,7 +184,7 @@ test("Предложения не объединяются, ссылки ука�
         row.images.every((url) => existsSync(path.join(root, "public", url))),
       );
     }
-    const viaAdapter = await marketplaceAdapters[i].search("часы");
+    const viaAdapter = await marketplaceAdapters[i].search("часы", true);
     assert.equal(viaAdapter.length, 12);
     assert.ok(
       viaAdapter.every((p) => p.category === "Часы" && p.marketplace === m),
@@ -136,5 +207,33 @@ test("Предложения не объединяются, ссылки ука�
         products.filter((p) => p.marketplace === m).length,
       ]),
     ),
+  );
+});
+test("Сведения из названия участвуют в сравнении; артикул не подменяет модель", () => {
+  const { offers } = require("../lib/mock-data.ts");
+  const phone = offers.find((p) => p.sourceId === "229362594555641856");
+  assert.equal(phone.characteristics["Объём памяти"], "64 ГБ");
+  assert.equal(phone.characteristics["Оперативная память"], "4 ГБ");
+  for (const p of offers)
+    assert.notEqual(p.sourceId, p.characteristics.Модель, p.id);
+});
+test("Первая строка общего запроса показывает разные источники без потери предложений", () => {
+  const { offers } = require("../lib/mock-data.ts");
+  const result = search(offers, "часы");
+  assert.equal(new Set(result.slice(0, 5).map((r) => r.marketplace)).size, 5);
+  const cheapest = search(offers, "часы", "cheap");
+  assert.equal(
+    cheapest[0].price,
+    Math.min(...result.map((p) => p.price ?? Infinity)),
+  );
+  assert.equal(cheapest.at(-1).price, null);
+  assert.ok(
+    search(offers, "часы до 5000 рублей").every(
+      (p) => p.price !== null && p.price <= 5000,
+    ),
+  );
+  assert.deepEqual(
+    result.map((p) => p.id).sort(),
+    cheapest.map((p) => p.id).sort(),
   );
 });
