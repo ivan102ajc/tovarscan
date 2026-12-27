@@ -1,11 +1,8 @@
 export type Marketplace =
-  | "Wildberries"
-  | "Ozon"
-  | "Яндекс Маркет"
-  | "Мегамаркет"
-  | "AliExpress Россия";
+  "Wildberries" | "Ozon" | "Яндекс Маркет" | "Мегамаркет" | "AliExpress Россия";
 
-export type Category = "Часы" | "Одежда" | "Смартфоны" | "Кроссовки";
+export type Category =
+  "Часы" | "Одежда" | "Смартфоны" | "Кроссовки" | "Наушники";
 
 export type Product = {
   id: string;
@@ -21,6 +18,11 @@ export type Product = {
   seller: string;
   marketplace: Marketplace;
   deliveryDate: string;
+  days: number;
+  inStock: boolean;
+  returns: string;
+  keywords: string;
+  reviews: string[];
   deliveryType: string;
   productUrl: string;
   characteristics: Record<string, string>;

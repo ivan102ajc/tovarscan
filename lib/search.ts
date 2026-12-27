@@ -1,58 +1,191 @@
-import type { Product, SortOption } from "@/lib/types";
-
-const synonyms: Record<string, string[]> = {
-  часы: ["часы", "наручные", "смарт-часы", "мужские", "женские", "электронные", "кварцевые", "механические", "спортивные"],
-  телефон: ["смартфон", "телефон", "iphone", "android", "galaxy", "pixel", "redmi"],
-  куртка: ["куртка", "пальто", "худи", "свитер", "одежда"],
-  кроссовки: ["кроссовки", "обувь", "runner", "street", "trail"],
+import type { Product, SortOption } from "./types";
+import models from "./models.json";
+const normalize = (s: string) => s.toLowerCase().replaceAll("ё", "е").trim();
+const synonyms = new Map(
+  Object.entries({
+    телефон: "смартфон",
+    телефоны: "смартфон",
+    мобильник: "смартфон",
+    смартфоны: "смартфон",
+    айфон: "iphone",
+    сяоми: "xiaomi",
+    самсунг: "samsung",
+    касио: "casio",
+    эппл: "apple",
+    куртки: "куртка",
+    куртку: "куртка",
+    зимнюю: "зимняя",
+    зимние: "зимняя",
+    зимний: "зимняя",
+    джордан: "jordan",
+    найк: "nike",
+    пума: "puma",
+    смартчасы: "смарт часы",
+    смарт: "смарт",
+    часики: "часы",
+    часов: "часы",
+    часи: "часы",
+    кроссы: "кроссовки",
+    обувь: "кроссовки",
+    женская: "женск",
+    мужская: "мужск",
+    женские: "женск",
+    мужские: "мужск",
+    кварц: "кварцевые",
+    чёрные: "черн",
+    черные: "черн",
+    белые: "бел",
+    водостойкие: "водостойкость",
+  }),
+);
+const known = Array.from(
+  new Set([
+    "часы",
+    "смартфон",
+    "смартфоны",
+    "зимняя",
+    "куртка",
+    "кроссовки",
+    "телефон",
+    "одежда",
+    "наушники",
+    "женские",
+    "мужские",
+    "спортивные",
+    "наручные",
+    "электронные",
+    "механические",
+    "кварцевые",
+    "смарт",
+    ...models.map((row) => normalize(String(row[1]))),
+  ]),
+);
+function isTypo(a: string, b: string) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  if (a.length === b.length)
+    return (
+      a.slice(i + 1) === b.slice(i + 1) ||
+      (a[i] === b[i + 1] &&
+        a[i + 1] === b[i] &&
+        a.slice(i + 2) === b.slice(i + 2))
+    );
+  return a.length > b.length
+    ? a.slice(i + 1) === b.slice(i)
+    : a.slice(i) === b.slice(i + 1);
+}
+export function correctQuery(q: string) {
+  return q
+    .trim()
+    .slice(0, 160)
+    .replace(/[а-яёa-z]{3,}/gi, (w) => {
+      const x = normalize(w);
+      if (known.includes(x) || synonyms.has(x) || x === "смарт" || x === "зима")
+        return w;
+      return known.find((k) => k.length >= 4 && isTypo(x, k)) || w;
+    });
+}
+function words(s: string) {
+  return normalize(s)
+    .split(/[^a-zа-я0-9]+/)
+    .filter(Boolean);
+}
+function queryData(q: string) {
+  let min = 0,
+    max = Infinity;
+  const stripped = normalize(correctQuery(q)).replace(
+    /(?:^|\s)(от|до)\s*(\d[\d\s]*)(?:руб(?:лей|ля)?\.?|₽|р\.?)?/g,
+    (_, key, digits) => {
+      const amount = Number(digits.replace(/\s/g, ""));
+      if (key === "от") min = amount;
+      else max = amount;
+      return " ";
+    },
+  );
+  const tokens = words(stripped).flatMap((w) =>
+    (synonyms.get(w) ?? w).split(" "),
+  );
+  return { tokens, min, max };
+}
+function matches(
+  p: Product,
+  { tokens, min, max }: ReturnType<typeof queryData>,
+) {
+  if (p.price < min || p.price > max) return false;
+  const traits = Object.entries(p.characteristics).flatMap(([k, v]) =>
+    v === "Нет" ? [] : [k, v],
+  );
+  const fields = words(
+    [
+      p.title,
+      p.description,
+      p.keywords,
+      p.category,
+      p.marketplace,
+      p.seller,
+      ...traits,
+    ].join(" "),
+  );
+  return tokens.every((t) => {
+    if (t === "часы") return p.category === "Часы";
+    if (t === "смартфон") return p.category === "Смартфоны";
+    if (t === "смарт") return p.characteristics.Механизм === "Смарт-часы";
+    if (t === "телефон") return p.category === "Смартфоны";
+    return fields.some(
+      (x) => x === t || (t.length >= 3 && !/^\d+$/.test(t) && x.startsWith(t)),
+    );
+  });
+}
+export function matchesQuery(p: Product, q: string) {
+  return matches(p, queryData(q));
+}
+export const sortLabels: Record<SortOption, string> = {
+  relevance: "По релевантности",
+  popular: "По популярности",
+  cheap: "Сначала дешёвые",
+  expensive: "Сначала дорогие",
+  discount: "По размеру скидки",
+  rating: "По рейтингу",
+  reviews: "По количеству отзывов",
+  delivery: "По скорости доставки",
+  new: "По новизне",
 };
-
-function normalize(value: string) {
-  return value.toLocaleLowerCase("ru-RU").replaceAll("ё", "е").trim();
-}
-
-export function matchesQuery(product: Product, query: string) {
-  const normalized = normalize(query);
-  if (!normalized) return true;
-  const words = normalized.split(/\s+/).filter(Boolean);
-  const searchable = normalize([
-    product.title,
-    product.description,
-    product.category,
-    product.marketplace,
-    product.seller,
-    ...Object.values(product.characteristics),
-  ].join(" "));
-  return words.every((word) => {
-    if (searchable.includes(word)) return true;
-    const expanded = synonyms[word];
-    return expanded ? expanded.some((term) => searchable.includes(term)) : false;
-  });
-}
-
-export function relevanceScore(product: Product, query: string) {
-  const normalized = normalize(query);
-  if (!normalized) return 0;
-  let score = 0;
-  const title = normalize(product.title);
-  if (title.startsWith(normalized)) score += 12;
-  if (title.includes(normalized)) score += 8;
-  if (normalize(product.category) === normalized) score += 10;
-  score += product.rating * 2 + Math.min(product.reviewsCount / 1000, 5);
-  return score;
-}
-
-export function searchProducts(products: Product[], query: string, sort: SortOption = "relevance") {
-  const result = products.filter((product) => matchesQuery(product, query));
-  return [...result].sort((a, b) => {
-    if (sort === "cheap") return a.price - b.price;
-    if (sort === "expensive") return b.price - a.price;
-    if (sort === "discount") return b.discount - a.discount;
-    if (sort === "rating") return b.rating - a.rating;
-    if (sort === "reviews") return b.reviewsCount - a.reviewsCount;
-    if (sort === "new") return Number(Boolean(b.isNew)) - Number(Boolean(a.isNew));
-    if (sort === "delivery") return a.deliveryDate.localeCompare(b.deliveryDate, "ru");
-    if (sort === "popular") return b.reviewsCount * b.rating - a.reviewsCount * a.rating;
-    return relevanceScore(b, query) - relevanceScore(a, query);
-  });
+export function searchProducts(
+  list: Product[],
+  query: string,
+  sort: SortOption = "relevance",
+) {
+  const parsed = queryData(query);
+  const q = normalize(correctQuery(query));
+  const score = (p: Product) => {
+    switch (sort) {
+      case "cheap":
+        return -p.price;
+      case "expensive":
+        return p.price;
+      case "discount":
+        return p.discount;
+      case "rating":
+        return p.rating;
+      case "reviews":
+        return p.reviewsCount;
+      case "delivery":
+        return -p.days;
+      case "new":
+        return Date.parse(p.updatedAt);
+      case "popular":
+        return p.reviewsCount * p.rating;
+      default:
+        return (
+          Number(normalize(p.title).startsWith(q)) * 10 +
+          Number(normalize(p.title).includes(q)) * 5 +
+          Number(normalize(p.characteristics.Бренд) === q) * 4 +
+          p.rating / 2
+        );
+    }
+  };
+  return list
+    .filter((p) => matches(p, parsed))
+    .sort((a, b) => score(b) - score(a));
 }

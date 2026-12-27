@@ -1,0 +1,255 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { Camera, Mic, Search, X, ArrowUpLeft } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  catalogPath,
+  marketplaces,
+  popularQueries,
+  products,
+} from "@/lib/mock-data";
+import { correctQuery } from "@/lib/search";
+import { remember } from "@/lib/store";
+import { similarPhotos } from "@/lib/photo";
+import type { Marketplace } from "@/lib/types";
+
+const watches = [
+  "часы мужские",
+  "часы женские",
+  "смарт-часы",
+  "часы Casio",
+  "часы до 5000 рублей",
+];
+const options = [
+  ...new Set([
+    ...watches,
+    ...popularQueries,
+    ...products.flatMap((p) => [p.title, p.characteristics.Бренд]),
+  ]),
+];
+type Speech = {
+  lang: string;
+  start: () => void;
+  abort: () => void;
+  onerror: () => void;
+  onend: () => void;
+  onresult: (e: {
+    results: { [n: number]: { [n: number]: { transcript: string } } };
+  }) => void;
+};
+type SpeechCtor = new () => Speech;
+export function SearchBox({
+  selected = marketplaces,
+}: {
+  selected?: Marketplace[];
+}) {
+  const [q, set] = useState(""),
+    [open, show] = useState(false),
+    [index, pick] = useState(-1),
+    [status, tell] = useState(""),
+    [listening, listen] = useState(false);
+  const router = useRouter();
+  const file = useRef<HTMLInputElement>(null),
+    speech = useRef<Speech | null>(null),
+    input = useRef<HTMLInputElement>(null);
+  useEffect(
+    () => () => {
+      speech.current?.abort();
+    },
+    [],
+  );
+  const hint = correctQuery(q).toLowerCase();
+  const found = hint
+    ? options.filter((s) => s.toLowerCase().includes(hint))
+    : popularQueries;
+  const choices = [
+    ...new Set([
+      ...(hint && hint !== q.trim().toLowerCase() ? [hint] : []),
+      ...found,
+    ]),
+  ].slice(0, 6);
+  function go(text: string) {
+    const value = text.trim();
+    show(false);
+    set("");
+    tell("");
+    input.current?.blur();
+    remember(value);
+    router.push(catalogPath(value, selected));
+  }
+  function voice() {
+    if (listening) {
+      speech.current?.abort();
+      return;
+    }
+    const w = window as Window & {
+      SpeechRecognition?: SpeechCtor;
+      webkitSpeechRecognition?: SpeechCtor;
+    };
+    const API = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!API) {
+      tell(
+        "В этом браузере нет распознавания речи. Можно использовать диктовку на клавиатуре.",
+      );
+      return;
+    }
+    try {
+      const s = new API();
+      speech.current = s;
+      s.lang = "ru-RU";
+      listen(true);
+      tell("Слушаю…");
+      s.onresult = (e) => go(e.results[0][0].transcript);
+      s.onerror = () =>
+        tell("Не удалось распознать речь. Проверьте доступ к микрофону.");
+      s.onend = () => {
+        listen(false);
+        tell((x) => (x === "Слушаю…" ? "" : x));
+      };
+      s.start();
+    } catch {
+      listen(false);
+      tell("Микрофон недоступен.");
+    }
+  }
+  return (
+    <div
+      className="search-area"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) show(false);
+      }}
+    >
+      <form
+        className="header-search"
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          go(open && choices[index] ? choices[index] : q);
+        }}
+      >
+        <Search className="looking" size={21} />
+        <input
+          ref={input}
+          role="combobox"
+          aria-controls="options"
+          aria-expanded={open && !!choices.length}
+          aria-activedescendant={index >= 0 ? "opt" + index : undefined}
+          value={q}
+          aria-label="Поиск товаров"
+          placeholder="Что вы хотите найти? Например, часы или зимнюю куртку"
+          autoComplete="off"
+          maxLength={160}
+          onFocus={() => {
+            show(true);
+            pick(-1);
+          }}
+          onChange={(e) => {
+            set(e.target.value);
+            show(true);
+            pick(-1);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              show(false);
+              pick(-1);
+            }
+            if (["ArrowUp", "ArrowDown"].includes(e.key) && choices.length) {
+              e.preventDefault();
+              show(true);
+              pick(
+                (index + (e.key === "ArrowDown" ? 1 : -1) + choices.length) %
+                  choices.length,
+              );
+            }
+          }}
+        />
+        {q && (
+          <button
+            type="button"
+            aria-label="Очистить запрос"
+            onClick={() => {
+              set("");
+              pick(-1);
+              input.current?.focus();
+            }}
+          >
+            <X size={18} />
+          </button>
+        )}
+        <input
+          type="file"
+          hidden
+          ref={file}
+          accept="image/*"
+          aria-label="Выбрать фотографию"
+          onChange={async (e) => {
+            const img = e.target.files?.[0];
+            e.target.value = "";
+            if (!img) return;
+            show(false);
+            tell("Сравниваем цвета и форму…");
+            try {
+              const ids = await similarPhotos(img);
+              tell("");
+              router.push(catalogPath("", selected) + "&photo=" + ids);
+            } catch {
+              tell(
+                "Выберите другое фото в формате JPG, PNG или WebP до 12 МБ.",
+              );
+            }
+          }}
+        />
+        <button
+          type="button"
+          aria-label="Поиск по фото"
+          title="Поиск по фото"
+          onClick={() => file.current?.click()}
+        >
+          <Camera size={21} />
+        </button>
+        <button
+          type="button"
+          aria-label="Голосовой поиск"
+          title="Голосовой поиск"
+          aria-pressed={listening}
+          onClick={voice}
+        >
+          <Mic size={21} />
+        </button>
+        <button type="submit" className="search-submit" aria-label="Найти">
+          <span>Найти</span>
+          <Search size={20} />
+        </button>
+      </form>
+      {open && choices.length > 0 && (
+        <div
+          className="suggestions"
+          id="options"
+          role="listbox"
+          aria-label="Подсказки"
+        >
+          {choices.map((str, i) => (
+            <button
+              id={"opt" + i}
+              type="button"
+              role="option"
+              aria-selected={i === index}
+              onMouseDown={(e) => e.preventDefault()}
+              key={str}
+              onClick={() => go(str)}
+            >
+              <Search size={16} />
+              {str}
+              <ArrowUpLeft size={16} />
+            </button>
+          ))}
+        </div>
+      )}
+      {status && (
+        <button className="status" onClick={() => tell("")} role="status">
+          {status} <X size={16} />
+        </button>
+      )}
+    </div>
+  );
+}

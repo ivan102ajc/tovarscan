@@ -1,93 +1,215 @@
-'use client';
-
-import type { Category, Marketplace } from "@/lib/types";
-import { marketplaces } from "@/lib/mock-data";
-
-export type FilterState = {
-  minPrice: string;
-  maxPrice: string;
-  minRating: number;
-  discountOnly: boolean;
-  freeDelivery: boolean;
-  withReviews: boolean;
-  brand: string;
+"use client";
+import { ChevronDown, X } from "lucide-react";
+import { marketplaces, pluralizeProducts } from "@/lib/mock-data";
+import { field, type Filters } from "@/lib/filters";
+import type { Product, Marketplace } from "@/lib/types";
+import { Input } from "./ui/input";
+const flags = {
+  stock: "Только в наличии",
+  sale: "Только со скидкой",
+  fresh: "Новинки",
+  reviews: "С отзывами",
+  free: "Бесплатная доставка",
+  pickup: "В пункт выдачи",
+  courier: "Курьером",
 };
-
-const categoryOptions: Record<Category, { label: string; values: string[] }[]> = {
-  Часы: [
-    { label: "Тип часов", values: ["Механические", "Кварцевые", "Электронные", "Смарт-часы"] },
-    { label: "Пол", values: ["Мужские", "Женские", "Унисекс"] },
-    { label: "Материал корпуса", values: ["Нержавеющая сталь", "Алюминий"] },
-    { label: "Функции", values: ["NFC", "GPS", "10 ATM"] },
-  ],
-  Одежда: [
-    { label: "Размер", values: ["XS", "S", "M", "L", "XL"] },
-    { label: "Сезон", values: ["Зима", "Демисезон", "Лето"] },
-    { label: "Материал", values: ["Хлопок", "Полиэстер", "Меринос"] },
-  ],
-  Смартфоны: [
-    { label: "Бренд", values: ["Apple", "Samsung", "Xiaomi", "Honor", "Google"] },
-    { label: "Операционная система", values: ["iOS", "Android"] },
-    { label: "Память", values: ["128 ГБ", "256 ГБ", "512 ГБ"] },
-    { label: "Возможности", values: ["5G", "NFC"] },
-  ],
-  Кроссовки: [
-    { label: "Сезон", values: ["Всесезонные", "Лето"] },
-    { label: "Размер", values: ["36–39", "40–42", "43–45"] },
-    { label: "Назначение", values: ["Повседневные", "Спортивные", "Трейловые"] },
-  ],
-};
-
-export function FiltersSidebar({
-  category,
-  selectedMarketplaces,
-  onMarketplacesChange,
-  filters,
-  onFiltersChange,
+function Group({
+  title,
+  children,
+  open = false,
 }: {
-  category: Category;
-  selectedMarketplaces: Marketplace[];
-  onMarketplacesChange: (marketplaces: Marketplace[]) => void;
-  filters: FilterState;
-  onFiltersChange: (filters: FilterState) => void;
+  title: string;
+  children: React.ReactNode;
+  open?: boolean;
 }) {
-  const allSelected = selectedMarketplaces.length === marketplaces.length;
-  const toggleMarketplace = (marketplace: Marketplace) => {
-    if (selectedMarketplaces.includes(marketplace)) onMarketplacesChange(selectedMarketplaces.filter((item) => item !== marketplace));
-    else onMarketplacesChange([...selectedMarketplaces, marketplace]);
-  };
-
-  const toggleAll = () => onMarketplacesChange(allSelected ? [] : marketplaces);
-  const set = (patch: Partial<FilterState>) => onFiltersChange({ ...filters, ...patch });
-
   return (
-    <aside className="filters-panel" aria-label="Фильтры каталога">
-      <details className="filter-section" open>
-        <summary>Площадки</summary>
-        <div className="filter-options">
-          <label className="check-row"><input type="checkbox" checked={allSelected} onChange={toggleAll} /> Все площадки <span className="muted">(100)</span></label>
-          {marketplaces.map((marketplace) => <label className="check-row" key={marketplace}><input type="checkbox" checked={selectedMarketplaces.includes(marketplace)} onChange={() => toggleMarketplace(marketplace)} /> {marketplace}</label>)}
+    <details open={open}>
+      <summary>
+        {title}
+        <ChevronDown size={16} />
+      </summary>
+      <div className="fields">{children}</div>
+    </details>
+  );
+}
+export function FiltersSidebar({
+  offers,
+  selected,
+  change,
+  f,
+  set,
+  reset,
+  close,
+  count,
+  shown,
+}: {
+  offers: Product[];
+  selected: Marketplace[];
+  change: (m: Marketplace[]) => void;
+  f: Filters;
+  set: (p: Partial<Filters>) => void;
+  reset: () => void;
+  close: () => void;
+  count: number;
+  shown: boolean;
+}) {
+  const all = selected.length === marketplaces.length;
+  const keys = [
+    ...new Set(offers.flatMap((p) => Object.keys(p.characteristics))),
+  ];
+  const cat = f.facets.Категория;
+  const relevant = cat?.length
+    ? offers.filter((p) => cat.includes(p.category))
+    : offers;
+  const groups = [
+    "Категория",
+    "Бренд",
+    "Продавец",
+    ...keys.filter((k) => k !== "Бренд" && k !== "Категория"),
+  ];
+  function facet(k: string) {
+    const values = Array.from(
+      new Set(
+        (k === "Категория" ? offers : relevant)
+          .map((p) => field(p, k))
+          .filter(Boolean),
+      ),
+    );
+    if (!values.length || (k === "Категория" && values.length < 2)) return null;
+    const active = f.facets[k] || [];
+    function toggle(v: string) {
+      const next = active.includes(v)
+        ? active.filter((s) => s !== v)
+        : [...active, v];
+      set({ facets: { ...(k === "Категория" ? {} : f.facets), [k]: next } });
+    }
+    return (
+      <Group key={k} title={k}>
+        {values.map((v) => (
+          <label key={v} className="check-row">
+            <input
+              type="checkbox"
+              checked={active.includes(v)}
+              onChange={() => toggle(v)}
+            />
+            {v}
+          </label>
+        ))}
+      </Group>
+    );
+  }
+  const flag = (k: keyof typeof flags) => (
+    <label className="check-row" key={k}>
+      <input
+        type="checkbox"
+        checked={f[k]}
+        onChange={() => set({ [k]: !f[k] })}
+      />
+      {flags[k]}
+    </label>
+  );
+  const numeric = (
+    key: "min" | "max" | "count" | "discount",
+    name: string,
+    placeholder = name,
+  ) => (
+    <Input
+      inputMode="numeric"
+      aria-label={name}
+      placeholder={placeholder}
+      value={f[key]}
+      onChange={(e) =>
+        set({ [key]: e.target.value.replace(/\D/g, "").slice(0, 9) })
+      }
+    />
+  );
+  return (
+    <aside
+      aria-label="Фильтры каталога"
+      className={"filters-panel " + (shown ? "shown" : "")}
+    >
+      <div className="filter-head">
+        <b>Фильтры</b>
+        <button onClick={reset}>Сбросить</button>
+        <button className="mobile" onClick={close} aria-label="Закрыть фильтры">
+          <X size={20} />
+        </button>
+      </div>
+      <Group title="Площадки" open>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={all}
+            onChange={() => change(all ? [] : marketplaces)}
+          />
+          Все площадки
+        </label>
+        {marketplaces.map((m) => (
+          <label className="check-row" key={m}>
+            <input
+              type="checkbox"
+              aria-label={m}
+              checked={selected.includes(m)}
+              onChange={() =>
+                change(
+                  selected.includes(m)
+                    ? selected.filter((x) => x !== m)
+                    : [...selected, m],
+                )
+              }
+            />
+            {m}
+            <small aria-hidden>
+              {offers.filter((p) => p.marketplace === m).length}
+            </small>
+          </label>
+        ))}
+      </Group>
+      <Group title="Цена, ₽" open>
+        <div className="flex gap-2">
+          {numeric("min", "Цена от", "От")}
+          {numeric("max", "Цена до", "До")}
         </div>
-      </details>
-      <details className="filter-section" open>
-        <summary>Цена, ₽</summary>
-        <div className="price-fields"><input className="input" inputMode="numeric" placeholder="от" value={filters.minPrice} onChange={(event) => set({ minPrice: event.target.value })} /><input className="input" inputMode="numeric" placeholder="до" value={filters.maxPrice} onChange={(event) => set({ maxPrice: event.target.value })} /></div>
-      </details>
-      <details className="filter-section" open>
-        <summary>Рейтинг и условия</summary>
-        <div className="filter-options">
-          {[4, 4.5].map((rating) => <label className="check-row" key={rating}><input type="radio" name="rating" checked={filters.minRating === rating} onChange={() => set({ minRating: rating })} /> от {rating} и выше</label>)}
-          <label className="check-row"><input type="checkbox" checked={filters.discountOnly} onChange={(event) => set({ discountOnly: event.target.checked })} /> Только со скидкой</label>
-          <label className="check-row"><input type="checkbox" checked={filters.freeDelivery} onChange={(event) => set({ freeDelivery: event.target.checked })} /> Бесплатная доставка</label>
-          <label className="check-row"><input type="checkbox" checked={filters.withReviews} onChange={(event) => set({ withReviews: event.target.checked })} /> Есть отзывы</label>
-          {filters.minRating > 0 && <button className="button button-ghost button-sm" onClick={() => set({ minRating: 0 })}>Сбросить рейтинг</button>}
-        </div>
-      </details>
-      <details className="filter-section" open>
-        <summary>Бренд и продавец</summary>
-        <div className="filter-options"><input className="input" placeholder="Например, Casio" value={filters.brand} onChange={(event) => set({ brand: event.target.value })} /><label className="check-row"><input type="checkbox" /> Только в наличии</label><label className="check-row"><input type="checkbox" /> Доставка курьером</label><label className="check-row"><input type="checkbox" /> Новинки</label></div>
-      </details>
-      {categoryOptions[category].map((group) => <details className="filter-section" key={group.label}><summary>{group.label}</summary><div className="filter-options">{group.values.map((value) => <label className="check-row" key={value}><input type="checkbox" /> {value}</label>)}</div></details>)}
+        {flag("sale")}
+        {numeric("discount", "Скидка от, %")}
+      </Group>
+      <Group title="Рейтинг и отзывы" open>
+        <select
+          aria-label="Рейтинг"
+          value={f.rating}
+          onChange={(e) => set({ rating: e.target.value })}
+        >
+          <option value="">Любой рейтинг</option>
+          {[4, 4.5, 4.7, 4.9].map((n) => (
+            <option value={n} key={n}>
+              От {String(n).replace(".", ",")} ★
+            </option>
+          ))}
+        </select>
+        {numeric("count", "Отзывов от")}
+        {flag("reviews")}
+      </Group>
+      <Group title="Наличие и доставка" open>
+        {flag("stock")}
+        {flag("fresh")}
+        <select
+          aria-label="Срок доставки"
+          value={f.days}
+          onChange={(e) => set({ days: e.target.value })}
+        >
+          <option value="">Любой срок</option>
+          <option value="0">Сегодня</option>
+          <option value="1">Не позднее завтра</option>
+          <option value="3">До трёх дней</option>
+        </select>
+        {flag("free")}
+        {flag("pickup")}
+        {flag("courier")}
+      </Group>
+      {groups.map(facet)}
+      <button className="button button-dark mobile apply" onClick={close}>
+        Показать · {pluralizeProducts(count)}
+      </button>
     </aside>
   );
 }

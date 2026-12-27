@@ -1,99 +1,109 @@
-'use client';
-
+"use client";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { Heart, History, Search, SlidersHorizontal, Sparkles, Trophy, GitCompareArrows } from "lucide-react";
-import { useEffect, useState } from "react";
-import { categories } from "@/lib/mock-data";
-
+import { usePathname } from "next/navigation";
+import { createContext, useState } from "react";
+import {
+  Heart,
+  History,
+  Bell,
+  ChartNoAxesColumn,
+  LayoutGrid,
+  ScanSearch,
+} from "lucide-react";
+import { useList } from "@/lib/store";
+import {
+  categories,
+  catalogPath,
+  marketplaces,
+  products,
+} from "@/lib/mock-data";
+import { SearchBox } from "./search";
+import type { Marketplace } from "@/lib/types";
+export const Sources = createContext<{
+  selected: Marketplace[];
+  set: (v: Marketplace[]) => void;
+}>({ selected: marketplaces, set: () => {} });
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const [query, setQuery] = useState("");
-  const [favoritesCount, setFavoritesCount] = useState(0);
-  const [compareCount, setCompareCount] = useState(0);
-  const [navOpen, setNavOpen] = useState(false);
-
-  useEffect(() => {
-    const sync = () => {
-      try {
-        setFavoritesCount(JSON.parse(localStorage.getItem("tovarscan:favorites") || "[]").length);
-        setCompareCount(JSON.parse(localStorage.getItem("tovarscan:compare") || "[]").length);
-      } catch {
-        setFavoritesCount(0);
-        setCompareCount(0);
-      }
-    };
-    sync();
-    window.addEventListener("tovarscan:storage", sync);
-    window.addEventListener("storage", sync);
-    return () => {
-      window.removeEventListener("tovarscan:storage", sync);
-      window.removeEventListener("storage", sync);
-    };
-  }, [pathname]);
-
-  const submitSearch = (event: React.FormEvent) => {
-    event.preventDefault();
-    const value = query.trim() || "часы";
-    const history = JSON.parse(localStorage.getItem("tovarscan:history") || "[]") as string[];
-    localStorage.setItem("tovarscan:history", JSON.stringify([value, ...history.filter((item) => item !== value)].slice(0, 8)));
-    router.push(`/catalog?q=${encodeURIComponent(value)}`);
-  };
-
-  const isActive = (href: string) => pathname === href || (href !== "/" && pathname.startsWith(href));
-
+  const [selected, set] = useState(marketplaces);
+  const fav = useList("favorites"),
+    comp = useList("compare"),
+    alerts = useList("alerts"),
+    paused = useList("preferences").includes("pause");
+  const reached = paused
+    ? 0
+    : alerts.filter((rule) => {
+        const [id, max] = rule.split(":");
+        return products.some(
+          (p) => p.id === id && p.inStock && p.price <= Number(max),
+        );
+      }).length;
+  const links = [
+    ["/favorites", "Избранное", Heart, fav.length],
+    ["/compare", "Сравнение", ChartNoAxesColumn, comp.length],
+    ["/history", "История", History, 0],
+    ["/settings", "Уведомления", Bell, reached],
+  ] as const;
+  const active = pathname === "/" ? selected : marketplaces;
   return (
-    <>
+    <Sources.Provider value={{ selected, set }}>
       <header className="site-header">
         <div className="container">
           <div className="header-main">
-            <Link href="/" className="logo" aria-label="ТоварСкан — на главную">
-              <span className="logo-mark">ТС</span>
-              <span>ТоварСкан</span>
+            <Link className="logo" href="/" aria-label="ТоварСкан — главная">
+              <ScanSearch size={40} strokeWidth={2.2} />
+              ТоварСкан
             </Link>
-            <form className="header-search" onSubmit={submitSearch}>
-              <Search size={16} color="#97978d" />
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Что вы хотите найти? Например, часы или зимнюю куртку" aria-label="Поиск товаров" />
-              <button className="search-submit" type="submit">Найти</button>
-            </form>
-            <button className="mobile-toggle" onClick={() => setNavOpen((value) => !value)} aria-label="Открыть меню"><SlidersHorizontal size={19} /></button>
-            <nav className={`header-nav ${navOpen ? "is-open" : ""}`} aria-label="Основная навигация">
-              <Link className={`nav-link ${isActive("/favorites") ? "active" : ""}`} href="/favorites"><Heart size={16} /><span>Избранное</span>{favoritesCount > 0 && <b className="nav-count">{favoritesCount}</b>}</Link>
-              <Link className={`nav-link ${isActive("/compare") ? "active" : ""}`} href="/compare"><GitCompareArrows size={16} /><span>Сравнение</span>{compareCount > 0 && <b className="nav-count">{compareCount}</b>}</Link>
-              <Link className={`nav-link ${isActive("/history") ? "active" : ""}`} href="/history"><History size={16} /><span>История</span></Link>
+            <Link className="catalog-button" href={catalogPath("", active)}>
+              <LayoutGrid size={18} />
+              Каталог
+            </Link>
+            <SearchBox key={pathname} selected={active} />
+            <nav aria-label="Личный раздел">
+              {links.map(([href, label, Icon, n]) => (
+                <Link
+                  aria-label={label}
+                  key={href}
+                  href={href}
+                  aria-current={pathname === href ? "page" : undefined}
+                  title={label}
+                >
+                  <Icon size={22} strokeWidth={1.9} />
+                  <span>{label}</span>
+                  {n > 0 && <b>{n}</b>}
+                </Link>
+              ))}
             </nav>
           </div>
-          <div className="header-categories" aria-label="Категории товаров">
-            <Link className="category-link" href="/catalog?q=часы">Все категории</Link>
-            {categories.map((category) => <Link className="category-link" href={`/catalog?q=${encodeURIComponent(category.name)}`} key={category.name}>{category.name}</Link>)}
-            <Link className="category-link" href="/settings">Уведомления о цене</Link>
+          <div className="categories" aria-label="Категории товаров">
+            <Link href={catalogPath("", active)}>Все категории</Link>
+            {categories.map((c) => (
+              <Link key={c.name} href={catalogPath(c.name, active)}>
+                {c.name}
+              </Link>
+            ))}
+            <span>Демо-каталог</span>
           </div>
         </div>
       </header>
       <main>{children}</main>
-      <footer className="site-footer">
+      <footer>
         <div className="container">
-          <div className="footer-grid">
-            <div className="footer-brand">
-              <Link href="/" className="logo"><span className="logo-mark">ТС</span><span>ТоварСкан</span></Link>
-              <p>Один поиск — отдельные предложения с пяти площадок. Выбирайте продавца и завершайте покупку там, где нашли товар.</p>
-            </div>
-            <div className="footer-col"><strong>Навигация</strong><Link href="/catalog?q=часы">Каталог</Link><Link href="/favorites">Избранное</Link><Link href="/compare">Сравнение</Link></div>
-            <div className="footer-col"><strong>Площадки</strong><span>Wildberries</span><span>Ozon</span><span>Яндекс Маркет</span></div>
-            <div className="footer-col"><strong>Сервис</strong><Link href="/history">История поиска</Link><Link href="/settings">Настройки</Link><span>Поддержка</span></div>
+          <Link className="logo" href="/">
+            <ScanSearch size={35} />
+            ТоварСкан
+          </Link>
+          <div>
+            <Link href="/catalog">Все товары</Link>
+            <Link href="/settings">Уведомления о цене</Link>
+            <Link href="/history">История поиска</Link>
           </div>
-          <div className="footer-bottom"><span>© 2026 ТоварСкан</span><span><Sparkles size={12} style={{ display: "inline", verticalAlign: "-2px" }} /> Демонстрационный каталог</span></div>
+          <p>
+            Демонстрационные предложения. Цены, фотографии, отзывы и условия
+            покупки приведены для примера.
+          </p>
         </div>
       </footer>
-      <style jsx>{`
-        @media (max-width: 800px) {
-          .header-nav { display: none; position: absolute; left: 14px; right: 14px; top: 72px; padding: 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
-          .header-nav.is-open { display: flex; }
-          .header-nav .nav-link span:not(.nav-count) { display: inline; }
-          .mobile-toggle { display: grid; place-items: center; }
-        }
-      `}</style>
-    </>
+    </Sources.Provider>
   );
 }

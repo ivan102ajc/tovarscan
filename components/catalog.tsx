@@ -1,0 +1,241 @@
+"use client";
+import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Grid2X2, List, Search, SlidersHorizontal, X } from "lucide-react";
+import {
+  catalogPath,
+  categories,
+  marketplaces,
+  pluralizeProducts,
+} from "@/lib/mock-data";
+import { photoKey } from "@/lib/photo";
+import { searchProducts, sortLabels } from "@/lib/search";
+import { defaults, filterOffers, type Filters } from "@/lib/filters";
+import type { Marketplace, Product, SortOption } from "@/lib/types";
+import { remember } from "@/lib/store";
+import { Cards } from "./product-card";
+import { FiltersSidebar } from "./filters-sidebar";
+export function Catalog({
+  offers,
+  raw,
+  query,
+  initial,
+  photo,
+  sortBy,
+  mode,
+}: {
+  offers: Product[];
+  raw: string;
+  query: string;
+  initial: Marketplace[];
+  photo: string[];
+  sortBy: SortOption;
+  mode: string;
+}) {
+  const router = useRouter();
+  const [selected, change] = useState(initial),
+    [f, set] = useState<Filters>({
+      ...defaults,
+      sale: mode === "sale",
+      fresh: mode === "fresh",
+      free: mode === "best",
+      rating: mode === "best" ? "4.5" : "",
+    }),
+    [sort, order] = useState(sortBy),
+    [rows, view] = useState(false),
+    [shown, show] = useState(false),
+    [refine, edit] = useState(query);
+  const reset = () => {
+    set(defaults);
+    change(marketplaces);
+  };
+  const patch = (p: Partial<Filters>) => set((s) => ({ ...s, ...p }));
+  useEffect(() => {
+    if (!shown) return;
+    function key(e: KeyboardEvent) {
+      if (e.key === "Escape") show(false);
+    }
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [shown]);
+  const filtered = filterOffers(
+    offers.filter((p) => selected.includes(p.marketplace)),
+    f,
+  );
+  const results =
+    sort === "relevance" && photo.length
+      ? filtered.sort(
+          (a, b) =>
+            photo.indexOf(photoKey(a.images[0])) -
+            photo.indexOf(photoKey(b.images[0])),
+        )
+      : searchProducts(filtered, query, sort);
+  const headline = query
+    ? query[0].toUpperCase() + query.slice(1)
+    : photo.length
+      ? "Похожие по фото"
+      : "Каталог";
+  return (
+    <div className="container page-shell">
+      <div className="catalog-heading">
+        <div>
+          <div className="subpage-head">
+            <h1>{headline}</h1>
+            <span className="result-count" aria-live="polite">
+              {pluralizeProducts(results.length)}
+            </span>
+          </div>
+          {raw !== query && (
+            <p className="muted">
+              Исправили запрос «{raw}» на «{query}»
+            </p>
+          )}
+          {photo.length > 0 && (
+            <p className="muted">
+              Сходство по цветам и форме, без распознавания модели.
+            </p>
+          )}
+        </div>
+        <form
+          className="refinement"
+          onSubmit={(e) => {
+            e.preventDefault();
+            remember(refine.trim());
+            router.push(catalogPath(refine.trim(), selected));
+          }}
+        >
+          <Search size={18} />
+          <input
+            aria-label="Уточнить запрос"
+            maxLength={160}
+            value={refine}
+            onChange={(e) => edit(e.target.value)}
+            placeholder="Бренд, модель, характеристика"
+          />
+          <button>Уточнить</button>
+        </form>
+      </div>
+      <div className="results-layout">
+        <FiltersSidebar
+          offers={offers}
+          selected={selected}
+          change={change}
+          f={f}
+          set={patch}
+          reset={reset}
+          close={() => show(false)}
+          count={results.length}
+          shown={shown}
+        />
+        <section className="min-w-0">
+          <div className="results-toolbar">
+            <button
+              className="mobile"
+              aria-label="Фильтры"
+              onClick={() => show(true)}
+            >
+              <SlidersHorizontal size={17} />
+              Фильтры
+            </button>
+            <select
+              aria-label="Сортировка"
+              value={sort}
+              onChange={(e) => order(e.target.value as SortOption)}
+            >
+              {Object.entries(sortLabels).map(([v, label]) => (
+                <option key={v} value={v}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <div className="view-toggle">
+              <button
+                aria-label="Плитка"
+                onClick={() => view(false)}
+                aria-pressed={!rows}
+              >
+                <Grid2X2 size={19} />
+              </button>
+              <button
+                aria-label="Список"
+                onClick={() => view(true)}
+                aria-pressed={rows}
+              >
+                <List size={20} />
+              </button>
+            </div>
+          </div>
+          <div className="selected">
+            {selected.map((m) => (
+              <button
+                key={m}
+                aria-label={"Исключить " + m}
+                onClick={() => change(selected.filter((x) => x !== m))}
+              >
+                {m}
+                <X size={13} />
+              </button>
+            ))}
+            {Object.entries(f.facets).flatMap(([k, values]) =>
+              values.map((v) => (
+                <button
+                  key={k + v}
+                  onClick={() =>
+                    patch({
+                      facets: {
+                        ...f.facets,
+                        [k]: values.filter((x) => x !== v),
+                      },
+                    })
+                  }
+                >
+                  {k}: {v}
+                  <X size={13} />
+                </button>
+              )),
+            )}
+            {(selected.length !== marketplaces.length ||
+              JSON.stringify(f) !== JSON.stringify(defaults)) && (
+              <button onClick={reset}>Сбросить всё</button>
+            )}
+          </div>
+          {results.length ? (
+            <Cards list={results} rows={rows} />
+          ) : (
+            <div className="empty-state">
+              <Search size={28} />
+              <h2>По вашему запросу ничего не найдено</h2>
+              <p>
+                Попробуйте изменить запрос, убрать часть фильтров или посмотреть
+                похожие категории.
+              </p>
+              <div className="flex gap-3 justify-center flex-wrap">
+                {categories.map((c) => (
+                  <Link
+                    className="underline"
+                    href={catalogPath(c.name)}
+                    key={c.name}
+                  >
+                    {c.name}
+                  </Link>
+                ))}
+              </div>
+              <div className="flex gap-2 flex-wrap justify-center">
+                <button className="button button-outline" onClick={reset}>
+                  Убрать фильтры
+                </button>
+                <Link
+                  className="button button-dark"
+                  href="/catalog?sort=popular"
+                >
+                  Показать популярные товары
+                </Link>
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

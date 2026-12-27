@@ -1,67 +1,222 @@
-'use client';
-
+"use client";
+import { useContext, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Camera, ChevronRight, Mic, Search, Sparkles } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { categories, marketplaceMeta, marketplaces, popularQueries, products } from "@/lib/mock-data";
-import { ProductCard } from "@/components/product-card";
-
-export default function HomePage() {
-  const router = useRouter();
-  const [query, setQuery] = useState("");
-  const featured = products.filter((product) => product.category === "Часы").slice(0, 8);
-
-  const search = (value = query) => {
-    const next = value.trim() || "часы";
-    const history = JSON.parse(localStorage.getItem("tovarscan:history") || "[]") as string[];
-    localStorage.setItem("tovarscan:history", JSON.stringify([next, ...history.filter((item) => item !== next)].slice(0, 8)));
-    router.push(`/catalog?q=${encodeURIComponent(next)}`);
-  };
-
+import {
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Check,
+  TrendingUp,
+  ArrowUpRight,
+} from "lucide-react";
+import { Cards } from "@/components/product-card";
+import { Sources } from "@/components/app-shell";
+import {
+  marketplaces,
+  catalogPath,
+  products,
+  popularQueries,
+} from "@/lib/mock-data";
+import { searchProducts } from "@/lib/search";
+import { remember } from "@/lib/store";
+const picks = [
+  {
+    title: "Время выбирать",
+    text: "От механических часов до смарт-часов с GPS",
+    query: "часы",
+    label: "Смотреть часы",
+    images: ["93", "106", "98"],
+  },
+  {
+    title: "На своей волне",
+    text: "Беспроводные наушники для музыки и звонков",
+    query: "наушники",
+    label: "Выбрать наушники",
+    images: ["100", "101"],
+  },
+  {
+    title: "В ритме города",
+    text: "Кроссовки на каждый день и для тренировок",
+    query: "кроссовки",
+    label: "Выбрать кроссовки",
+    images: ["88", "91"],
+  },
+];
+const tabs = ["Популярное", "Скидки", "Новинки", "Рекомендуем"];
+const editorial = [
+  ["106", 1],
+  ["91", 0],
+  ["123", 2],
+  ["101", 3],
+  ["94", 4],
+  ["90", 2],
+  ["193", 3],
+  ["128", 0],
+  ["85", 4],
+  ["100", 1],
+] as const;
+export default function Home() {
+  const { selected, set } = useContext(Sources);
+  const [tab, choose] = useState(0),
+    [slide, turn] = useState(0);
+  const promo = picks[slide];
+  const pool = products.filter(
+    (p) => selected.includes(p.marketplace) && p.inStock,
+  );
+  const top = editorial.flatMap(([img, m]) =>
+    pool.filter(
+      (p) =>
+        p.marketplace === marketplaces[m] && p.images[0] === `/p/${img}-0.webp`,
+    ),
+  );
+  const list = [
+    ...top,
+    ...searchProducts(pool, "", "popular").filter((p) => !top.includes(p)),
+  ];
+  const items = [
+    list,
+    searchProducts(
+      pool.filter((p) => p.discount > 0),
+      "",
+      "discount",
+    ),
+    searchProducts(
+      pool.filter((p) => p.isNew),
+      "",
+      "new",
+    ),
+    searchProducts(
+      pool.filter((p) => p.isFreeDelivery && p.rating >= 4.5),
+      "",
+      "rating",
+    ),
+  ][tab];
+  const all = selected.length === marketplaces.length;
   return (
-    <>
-      <section className="hero">
-        <div className="container hero-grid">
-          <div>
-            <div className="eyebrow"><Sparkles size={13} style={{ display: "inline", verticalAlign: "-2px", marginRight: 6 }} /> Каталог без границ</div>
-            <h1>Ищите <em>точнее.</em><br />Выбирайте лучше.</h1>
-            <p className="hero-copy">ТоварСкан собирает отдельные предложения с пяти крупных площадок в одном спокойном каталоге. Без склеивания товаров — только реальные цены, продавцы и доставка.</p>
-            <form className="hero-search" onSubmit={(event) => { event.preventDefault(); search(); }}>
-              <Search size={20} color="#7c7c70" />
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Что вы хотите найти? Например, часы или зимнюю куртку" aria-label="Поиск по каталогу" />
-              <button className="button button-dark button-lg" type="submit">Найти товары <ArrowRight size={16} /></button>
-            </form>
-            <div className="hero-actions"><button className="quick-action" onClick={() => alert("В демо-режиме загрузка фотографии отключена") }><Camera size={14} /> По фото</button><button className="quick-action" onClick={() => alert("В демо-режиме голосовой поиск отключён")}><Mic size={14} /> Голосом</button><Link className="quick-action" href="/catalog?q=часы">Открыть каталог <ChevronRight size={14} /></Link></div>
-          </div>
-          <div className="hero-note"><div className="hero-note-top"><span>КАК ЭТО РАБОТАЕТ</span><span>01 / 03</span></div><div className="hero-scan"><div className="scan-frame"><span /></div></div><div className="hero-note-bottom"><span>Один запрос.<br />Пять источников.</span><strong>100<br />отдельных предложений</strong></div></div>
+    <div className="container home">
+      <section className={"promo slide" + slide} aria-label="Подборки товаров">
+        <div className="promo-text" aria-live="polite">
+          <span className="eyebrow">Подборка недели</span>
+          <h1>{promo.title}</h1>
+          <p>{promo.text}</p>
+          <Link
+            className="button button-dark"
+            href={catalogPath(promo.query, selected)}
+          >
+            {promo.label}
+            <ArrowRight size={18} />
+          </Link>
+        </div>
+        <div className="scene-art" key={slide} aria-hidden>
+          {promo.images.map((img) => (
+            <img key={img} src={`/p/${img}-0.webp`} alt="" />
+          ))}
+        </div>
+        <div className="dots">
+          {picks.map((p, i) => (
+            <button
+              key={i}
+              aria-pressed={i === slide}
+              aria-label={p.title}
+              onClick={() => turn(i)}
+            />
+          ))}
+        </div>
+        <div className="switch-slide">
+          <button
+            aria-label="Предыдущая подборка"
+            onClick={() => turn((slide + 2) % 3)}
+          >
+            <ChevronLeft />
+          </button>
+          <button
+            aria-label="Следующая подборка"
+            onClick={() => turn((slide + 1) % 3)}
+          >
+            <ChevronRight />
+          </button>
         </div>
       </section>
-
-      <section className="home-section">
-        <div className="container">
-          <div className="section-head"><div><div className="eyebrow">Начните с идеи</div><h2 className="section-title">Популярные запросы</h2></div><span className="muted" style={{ fontSize: 12 }}>Подсказки для быстрого старта</span></div>
-          <div className="query-row">{popularQueries.map((item) => <button className="query-chip" key={item} onClick={() => search(item)}><Search size={13} />{item}</button>)}</div>
+      <div className="queries">
+        <strong>
+          <TrendingUp size={18} />
+          Часто ищут
+        </strong>
+        {popularQueries.map((q) => (
+          <Link
+            key={q}
+            href={catalogPath(q, selected)}
+            onClick={() => remember(q)}
+          >
+            {q}
+          </Link>
+        ))}
+      </div>
+      <div className="home-title">
+        <div className="tabs">
+          {tabs.map((name, i) => (
+            <button
+              key={name}
+              onClick={() => choose(i)}
+              aria-pressed={tab === i}
+            >
+              {name}
+            </button>
+          ))}
         </div>
-      </section>
-
-      <section className="home-section" style={{ paddingTop: 0 }}>
-        <div className="container">
-          <div className="section-head"><div><div className="eyebrow">Все в одном месте</div><h2 className="section-title">Пять площадок — один взгляд</h2><p className="section-copy">Мы показываем каждое предложение отдельно, чтобы вы видели настоящую разницу в цене, продавце и сроках доставки.</p></div><Link className="button button-outline" href="/catalog?q=часы">Смотреть все <ArrowRight size={15} /></Link></div>
-          <div className="marketplace-strip">{marketplaces.map((marketplace) => <Link className="marketplace-card" href={`/catalog?q=${encodeURIComponent(marketplace === "AliExpress Россия" ? "часы" : marketplace)}`} key={marketplace}><div className="marketplace-monogram">{marketplaceMeta[marketplace].short}</div><h3>{marketplace}</h3><p>{marketplaceMeta[marketplace].caption}</p><span className="marketplace-line" /></Link>)}</div>
+        <Link
+          href={
+            catalogPath("", selected) +
+            [
+              "&sort=popular",
+              "&sort=discount&sale=1",
+              "&sort=new&fresh=1",
+              "&sort=rating&best=1",
+            ][tab]
+          }
+        >
+          Все товары <ArrowUpRight size={18} />
+        </Link>
+      </div>
+      <div className="source-row">
+        <button onClick={() => set(marketplaces)} aria-pressed={all}>
+          Все площадки
+        </button>
+        {marketplaces.map((m) => (
+          <button
+            key={m}
+            aria-pressed={selected.includes(m)}
+            onClick={() =>
+              set(
+                selected.includes(m)
+                  ? selected.filter((x) => x !== m)
+                  : [...selected, m],
+              )
+            }
+          >
+            {selected.includes(m) && <Check size={15} />}
+            {m}
+          </button>
+        ))}
+      </div>
+      {items.length ? (
+        <Cards list={items.slice(0, 10)} />
+      ) : (
+        <div className="empty-state">
+          <h2>Выберите площадки для поиска</h2>
+          <button
+            className="button button-dark"
+            onClick={() => set(marketplaces)}
+          >
+            Все площадки
+          </button>
         </div>
-      </section>
-
-      <section className="home-section" style={{ paddingTop: 0 }}>
-        <div className="container">
-          <div className="section-head"><div><div className="eyebrow">Подборки</div><h2 className="section-title">Найдётся под ваш сценарий</h2></div></div>
-          <div className="category-grid">{categories.map((category) => <Link className="category-card" href={`/catalog?q=${encodeURIComponent(category.name)}`} key={category.name}><img src={category.image} alt="" /><div className="category-overlay"><h3>{category.name}</h3><p>{category.description} · {category.count}</p></div></Link>)}</div>
-        </div>
-      </section>
-
-      <section className="home-section" style={{ paddingTop: 0 }}>
-        <div className="container"><div className="section-head"><div><div className="eyebrow">Сейчас смотрят</div><h2 className="section-title">Популярные часы</h2><p className="section-copy">Отдельные предложения с разных площадок — без объединения одинаковых товаров.</p></div><Link className="button button-outline" href="/catalog?q=часы">Все часы <ArrowRight size={15} /></Link></div><div className="product-grid">{featured.map((product) => <ProductCard key={product.id} product={product} />)}</div></div>
-      </section>
-    </>
+      )}
+      <div className="more">
+        <Link className="button button-dark" href={catalogPath("", selected)}>
+          Открыть каталог <ArrowRight size={17} />
+        </Link>
+      </div>
+    </div>
   );
 }

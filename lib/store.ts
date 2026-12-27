@@ -1,0 +1,75 @@
+"use client";
+import { useSyncExternalStore } from "react";
+const event = "tovarscan:storage";
+function subscribe(notify: () => void) {
+  window.addEventListener(event, notify);
+  window.addEventListener("storage", notify);
+  return () => {
+    window.removeEventListener(event, notify);
+    window.removeEventListener("storage", notify);
+  };
+}
+const fallback = new Map<string, string>();
+function read(key: string) {
+  try {
+    return (
+      fallback.get(key) ?? localStorage.getItem("tovarscan:" + key) ?? "[]"
+    );
+  } catch {
+    return fallback.get(key) ?? "[]";
+  }
+}
+function parse(raw: string): string[] {
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+export function save(key: string, items: string[]) {
+  const raw = JSON.stringify(items);
+  try {
+    localStorage.setItem("tovarscan:" + key, raw);
+    fallback.delete(key);
+  } catch {
+    fallback.set(key, raw);
+  }
+  window.dispatchEvent(new Event(event));
+}
+export function useList(key: string) {
+  return parse(
+    useSyncExternalStore(
+      subscribe,
+      () => read(key),
+      () => "[]",
+    ),
+  );
+}
+export function flip(key: string, id: string) {
+  const items = parse(read(key));
+  save(
+    key,
+    items.includes(id) ? items.filter((x) => x !== id) : [id, ...items],
+  );
+}
+export function remember(q: string) {
+  if (q)
+    save(
+      "history",
+      [q, ...parse(read("history")).filter((s) => s !== q)].slice(0, 20),
+    );
+}
+export function usePrice(id: string) {
+  const rules = useList("alerts");
+  const other = rules.filter((x) => !x.startsWith(id + ":"));
+  const current = rules.find((x) => x.startsWith(id + ":"))?.split(":")[1];
+  return {
+    current,
+    set: (value?: string) =>
+      save(
+        "alerts",
+        value === undefined ? other : [...other, id + ":" + value],
+      ),
+  };
+}

@@ -1,4 +1,5 @@
 import { products } from "@/lib/mock-data";
+import { searchProducts } from "@/lib/search";
 import type { Marketplace, Product } from "@/lib/types";
 
 export interface MarketplaceAdapter {
@@ -10,25 +11,37 @@ class MockMarketplaceAdapter implements MarketplaceAdapter {
   constructor(public marketplace: Marketplace) {}
 
   async search(query: string) {
-    void query;
-    return products.filter((product) => product.marketplace === this.marketplace);
+    return searchProducts(
+      products.filter((product) => product.marketplace === this.marketplace),
+      query,
+    );
   }
 }
 
 export class WildberriesAdapter extends MockMarketplaceAdapter {
-  constructor() { super("Wildberries"); }
+  constructor() {
+    super("Wildberries");
+  }
 }
 export class OzonAdapter extends MockMarketplaceAdapter {
-  constructor() { super("Ozon"); }
+  constructor() {
+    super("Ozon");
+  }
 }
 export class YandexMarketAdapter extends MockMarketplaceAdapter {
-  constructor() { super("Яндекс Маркет"); }
+  constructor() {
+    super("Яндекс Маркет");
+  }
 }
 export class MegamarketAdapter extends MockMarketplaceAdapter {
-  constructor() { super("Мегамаркет"); }
+  constructor() {
+    super("Мегамаркет");
+  }
 }
 export class AliExpressAdapter extends MockMarketplaceAdapter {
-  constructor() { super("AliExpress Россия"); }
+  constructor() {
+    super("AliExpress Россия");
+  }
 }
 
 export const marketplaceAdapters: MarketplaceAdapter[] = [

@@ -1,0 +1,42 @@
+import type { Product } from "./types";
+export const defaults = {
+  min: "",
+  max: "",
+  rating: "",
+  discount: "",
+  days: "",
+  count: "",
+  stock: false,
+  sale: false,
+  free: false,
+  reviews: false,
+  fresh: false,
+  courier: false,
+  pickup: false,
+  facets: {} as Record<string, string[]>,
+};
+export type Filters = typeof defaults;
+export const field = (p: Product, k: string) =>
+  k === "Продавец" ? p.seller : p.characteristics[k];
+export function filterOffers(list: Product[], f: Filters) {
+  return list.filter(
+    (p) =>
+      p.price >= Number(f.min) &&
+      (!f.max || p.price <= Number(f.max)) &&
+      p.rating >= Number(f.rating) &&
+      p.discount >= Number(f.discount) &&
+      p.reviewsCount >= Number(f.count) &&
+      (!f.days || p.days <= Number(f.days)) &&
+      (!f.stock || p.inStock) &&
+      (!f.sale || p.discount > 0) &&
+      (!f.free || p.isFreeDelivery) &&
+      (!f.reviews || p.reviewsCount > 0) &&
+      (!f.fresh || p.isNew) &&
+      ((!f.pickup && !f.courier) ||
+        (f.pickup && /пункт/i.test(p.deliveryType)) ||
+        (f.courier && /курьер/i.test(p.deliveryType))) &&
+      Object.entries(f.facets).every(
+        ([k, values]) => !values.length || values.includes(field(p, k)),
+      ),
+  );
+}
