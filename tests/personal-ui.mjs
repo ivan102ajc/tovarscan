@@ -175,7 +175,7 @@ for (const type of [chromium, webkit]) {
     await l('[data-live-pending="0"]').waitFor();
     assert.match(
       await l(".source-hub:visible").innerText(),
-      /Не удалось получить ответы/,
+      /Поиск временно недоступен/,
     );
     assert.doesNotMatch(
       await l("main").innerText(),

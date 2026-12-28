@@ -201,7 +201,9 @@ export function SourceLinks({
       : loading
         ? "Ищем на выбранных площадках…"
         : unavailable
-          ? "Не удалось получить ответы площадок"
+          ? search.live
+            ? "Поиск временно недоступен"
+            : "Не удалось получить ответы площадок"
           : failed.length
             ? "Ответили не все площадки"
             : partial
@@ -224,7 +226,8 @@ export function SourceLinks({
       ))}
     </div>
   );
-  const showEmpty = !!raw && empty && selected.length > 0 && !loading;
+  const showEmpty =
+    !!raw && empty && selected.length > 0 && (!loading || search.live);
   return (
     <>
       <dialog
@@ -311,7 +314,10 @@ export function SourceLinks({
                   </button>
                 </p>
               )}
-              {failed.length > 0 && (
+              {search.live && showEmpty && (
+                <p>Открыть этот запрос прямо на площадке:</p>
+              )}
+              {failed.length > 0 && (!search.live || !showEmpty) && (
                 <p>
                   Нет ответа: {failed.join(", ")}.{" "}
                   {!search.expired && !search.blocked && !search.limited && (
@@ -322,6 +328,28 @@ export function SourceLinks({
             </div>
           </div>
           {showEmpty && shortcuts}
+          {search.live && showEmpty && !loading && failed.length > 0 && (
+            <div className="live-retry">
+              {!search.limited && (
+                <button type="button" className="underline" onClick={retry}>
+                  Повторить поиск
+                </button>
+              )}
+              <a
+                className="underline"
+                href={
+                  "/catalog?" +
+                  new URLSearchParams({
+                    q: raw,
+                    sources: selected.join(","),
+                    saved: "1",
+                  })
+                }
+              >
+                Отдельно: поискать в сохранённой подборке
+              </a>
+            </div>
+          )}
         </aside>
       )}
     </>

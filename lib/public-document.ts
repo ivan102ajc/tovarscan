@@ -54,46 +54,81 @@ export async function readAliDocument(url: string) {
       });
       const page = await context.newPage();
       const session = await context.newCDPSession(page);
-      let used = false,
-        bytes = 0;
-      await session.send("Network.enable");
-      session.on("Network.dataReceived", ({ dataLength }) => {
-        bytes += dataLength;
-        if (bytes > 5000000) void page.close().catch(() => {});
+      // Capture only the response body. Never render a page or wait for its
+      // styles and other resources. Every redirect or challenge fails closed.
+      let used = false;
+      await session.send("Fetch.enable", {
+        patterns: [
+          { urlPattern: "*", requestStage: "Request" },
+          { urlPattern: "*", requestStage: "Response" },
+        ],
       });
-      await session.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
-      session.on(
-        "Fetch.requestPaused",
-        ({ requestId, request, resourceType }) => {
-          const allowed =
-            !used &&
-            request.url === url &&
-            request.method === "GET" &&
-            resourceType === "Document";
-          if (allowed) used = true;
-          void (
-            allowed
-              ? session.send("Fetch.continueRequest", { requestId })
-              : session.send("Fetch.failRequest", {
-                  requestId,
-                  errorReason: "BlockedByClient",
-                })
-          ).catch(() => {});
-        },
-      );
-      const response = await page.goto(url, {
-        waitUntil: "domcontentloaded",
-        timeout: 11500,
+      const document = new Promise<string>((resolve, reject) => {
+        session.on("Fetch.requestPaused", (event) => {
+          const {
+            requestId,
+            request,
+            resourceType,
+            responseStatusCode: code,
+          } = event;
+          async function handle() {
+            if (
+              request.url !== url ||
+              request.method !== "GET" ||
+              resourceType !== "Document" ||
+              (!code && used)
+            ) {
+              await session.send("Fetch.failRequest", {
+                requestId,
+                errorReason: "BlockedByClient",
+              });
+              return;
+            }
+            if (!code) {
+              used = true;
+              await session.send("Fetch.continueRequest", { requestId });
+              return;
+            }
+            if (
+              code !== 200 ||
+              !event.responseHeaders?.some(
+                (h) =>
+                  h.name.toLowerCase() === "content-type" &&
+                  h.value.includes("text/html"),
+              )
+            )
+              throw Error("Не получен документ");
+            const { stream: handle } = await session.send(
+              "Fetch.takeResponseBodyAsStream",
+              { requestId },
+            );
+            const parts: Buffer[] = [];
+            let total = 0;
+            for (;;) {
+              const part = await session.send("IO.read", {
+                handle,
+                size: 65536,
+              });
+              const bytes = Buffer.from(
+                part.data,
+                part.base64Encoded ? "base64" : "utf8",
+              );
+              total += bytes.length;
+              if (total > 5000000) throw RangeError("Лимит размера");
+              parts.push(bytes);
+              if (part.eof) break;
+            }
+            resolve(Buffer.concat(parts).toString("utf8"));
+          }
+          void handle().catch(reject);
+        });
       });
-      if (
-        !response?.ok() ||
-        response.url() !== url ||
-        !response.headers()["content-type"]?.includes("text/html")
-      )
-        throw Error("Не получен документ");
-      const body = await response.body();
-      if (body.length > 5000000) throw RangeError("Лимит размера");
-      return body.toString("utf8");
+      const navigation = page
+        .goto(url, { waitUntil: "commit", timeout: 11500 })
+        .then(() => {
+          throw Error("Не получен документ");
+        });
+      return await Promise.race([document, navigation]);
     } finally {
       await browser.close();
     }

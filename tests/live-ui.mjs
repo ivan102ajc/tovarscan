@@ -11,6 +11,22 @@ const platforms = [
 for (const engine of [chromium, webkit]) {
   const browser = await engine.launch();
   try {
+    const early = await browser.newPage({ javaScriptEnabled: false });
+    const model = "Keychron K2 + Pro";
+    await early.goto(base + "/", { waitUntil: "domcontentloaded" });
+    const field = early.locator('input[aria-label="Поиск товаров"]');
+    await field.fill(model);
+    await Promise.all([
+      early.waitForEvent("framenavigated"),
+      field.press("Enter"),
+    ]);
+    assert.equal(
+      new URL(early.url()).searchParams.get("q"),
+      model,
+      "До загрузки скриптов Enter теряет введённую модель",
+    );
+    assert.equal(new URL(early.url()).pathname, "/catalog");
+    await early.close();
     const p = await browser.newPage({
       locale: "ru-RU",
       viewport: { width: engine === chromium ? 1366 : 390, height: 900 },
@@ -25,8 +41,18 @@ for (const engine of [chromium, webkit]) {
       if (r.url().endsWith("/api/search") || r.url().includes("priceapi.ru/"))
         paid.push(r.url());
     });
+    let release;
     if (!process.env.LIVE_SEARCH)
-      await p.route("**/api/live", (r) => r.abort());
+      await p.route("**/api/live", async (r) => {
+        if (
+          r.request().postDataJSON().marketplace === "AliExpress Россия" &&
+          requests.length <= 5
+        )
+          await new Promise((resolve) => {
+            release = resolve;
+          });
+        await r.abort();
+      });
     for (const q of ["Logitech MX Master 3S", "часы"]) {
       requests.length = 0;
       await p.goto(base + "/catalog?q=" + encodeURIComponent(q), {
@@ -41,6 +67,15 @@ for (const engine of [chromium, webkit]) {
         `Не отправлен запрос «${q}» на все площадки`,
       );
       assert.ok(requests.every((r) => r.query === q && r.page === 1));
+      if (!process.env.LIVE_SEARCH) {
+        await p.locator('[data-live-pending="1"]').waitFor();
+        assert.equal(
+          await p.locator("[data-search-market]:visible").count(),
+          5,
+          "Прямые ссылки доступны, пока последний источник ещё загружается",
+        );
+        release();
+      }
       await p.locator('[data-live-pending="0"]').waitFor();
       const cards = p.locator(".product-title");
       const n = await cards.count();
@@ -85,6 +120,11 @@ for (const engine of [chromium, webkit]) {
         );
       } else {
         assert.equal(n, 0);
+        assert.equal(
+          await p.locator(".empty-results").count(),
+          0,
+          "Не показывать вторую ошибку поверх первой",
+        );
         assert.equal(
           await p.locator("a[data-search-market]:visible").count(),
           5,

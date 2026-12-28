@@ -144,15 +144,18 @@ export function Catalog({
                 results.length > 0 &&
                 " в подборке"}
             </span>
-            {search.live && selected.length > 0 && !search.loading && (
-              <button
-                type="button"
-                className="search-now"
-                onClick={search.refresh}
-              >
-                Обновить
-              </button>
-            )}
+            {search.live &&
+              offers.length > 0 &&
+              selected.length > 0 &&
+              !search.loading && (
+                <button
+                  type="button"
+                  className="search-now"
+                  onClick={search.refresh}
+                >
+                  Обновить
+                </button>
+              )}
             {saved && raw && (
               <Link className="search-now" href={catalogPath(raw, selected)}>
                 Искать на площадках
@@ -181,6 +184,8 @@ export function Catalog({
         </div>
         <form
           className="refinement"
+          action="/catalog"
+          method="get"
           onSubmit={(e) => {
             e.preventDefault();
             remember(refine.trim());
@@ -193,7 +198,11 @@ export function Catalog({
           }}
         >
           <Search size={18} />
+          {selected.length !== marketplaces.length && (
+            <input type="hidden" name="sources" value={selected.join(",")} />
+          )}
           <input
+            name="q"
             aria-label="Уточнить запрос"
             maxLength={160}
             value={refine}
@@ -324,7 +333,9 @@ export function Catalog({
               rows={rows}
               pendingPhotos={photos.pending}
             />
-          ) : search.loading ? (
+          ) : search.live &&
+            selected.length > 0 &&
+            offers.length === 0 ? null : search.loading ? (
             <p className="muted" role="status">
               Загружаем предложения…
             </p>

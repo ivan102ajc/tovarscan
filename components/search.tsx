@@ -129,15 +129,25 @@ export function SearchBox({
     >
       <form
         className="header-search"
+        action="/catalog"
+        method="get"
         role="search"
         onSubmit={(e) => {
           e.preventDefault();
-          go(open && choices[index] ? choices[index] : q);
+          go(
+            open && choices[index]
+              ? choices[index]
+              : (input.current?.value ?? q),
+          );
         }}
       >
+        {selected.length !== marketplaces.length && (
+          <input type="hidden" name="sources" value={selected.join(",")} />
+        )}
         <Search className="looking" size={21} />
         <input
           ref={input}
+          name="q"
           role="combobox"
           aria-controls="options"
           aria-expanded={open && !!choices.length}
