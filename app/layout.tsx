@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PersonalAccess } from "@/components/personal-access";
 import { AppShell } from "@/components/app-shell";
 import "@fontsource-variable/manrope";
 import "./globals.css";
@@ -15,7 +16,9 @@ export default function RootLayout({
   return (
     <html lang="ru">
       <body>
-        <AppShell>{children}</AppShell>
+        <PersonalAccess>
+          <AppShell>{children}</AppShell>
+        </PersonalAccess>
       </body>
     </html>
   );

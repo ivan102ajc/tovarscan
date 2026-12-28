@@ -8,6 +8,7 @@ import {
   popularQueries,
   offers,
 } from "@/lib/mock-data";
+import { useAccess } from "./personal-access";
 import { correctQuery } from "@/lib/search";
 import { remember } from "@/lib/store";
 import { similarPhotos } from "@/lib/photo";
@@ -51,6 +52,7 @@ export function SearchBox({
     [status, tell] = useState(""),
     [listening, listen] = useState(false);
   const router = useRouter();
+  const access = useAccess();
   const file = useRef<HTMLInputElement>(null),
     speech = useRef<Speech | null>(null),
     input = useRef<HTMLInputElement>(null);
@@ -77,6 +79,7 @@ export function SearchBox({
     tell("");
     input.current?.blur();
     remember(value);
+    access.submit(value, selected);
     router.push(catalogPath(value, selected));
   }
   function voice() {

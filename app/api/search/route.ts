@@ -1,9 +1,14 @@
 import { markets } from "@/lib/market-links";
+import { personalSession } from "@/lib/personal";
+import { searchPersonal } from "@/lib/mcp-search";
+import { emptyPage } from "@/lib/priceapi";
 import { createProvider } from "@/lib/priceapi";
 export const runtime = "nodejs";
 export const maxDuration = 25;
 const provider = createProvider({
-  PRICEAPI_ENABLED: process.env.PRICEAPI_ENABLED,
+  PRICEAPI_ENABLED: process.env.VERCEL
+    ? undefined
+    : process.env.PRICEAPI_ENABLED,
   PRICEAPI_KEY: process.env.PRICEAPI_KEY,
   PRICEAPI_DETAILS_PER_PAGE: process.env.PRICEAPI_DETAILS_PER_PAGE,
 });
@@ -60,6 +65,14 @@ export async function POST(request: Request) {
       page > 50
     )
       return bad(400);
+    if (Object.hasOwn(data, "session")) {
+      const session = await personalSession(request);
+      if (!session || session.sid !== data.session)
+        return result(emptyPage("auth"));
+      return result(await searchPersonal(session, market, q.trim(), page));
+    }
+    if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host))
+      return result(emptyPage("disabled"));
     return result(await provider.search(market, q.trim(), page));
   } catch {
     return bad(400);

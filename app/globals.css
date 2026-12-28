@@ -1948,3 +1948,81 @@ footer p {
 .card-source {
   flex-wrap: wrap;
 }
+.access-area,
+.access-copy {
+  margin: 10px 0 0 30px;
+  display: block;
+  font-size: 13px;
+  color: #425341;
+}
+.access-row,
+.access-check {
+  display: flex;
+  align-items: center;
+  gap: 8px 17px;
+  flex-wrap: wrap;
+}
+.access-row form {
+  display: flex;
+}
+.access-text {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-size: 13px;
+  font-weight: 720;
+}
+.access-check {
+  margin-top: 8px;
+  flex-wrap: nowrap;
+  gap: 9px;
+  min-height: 32px;
+  cursor: pointer;
+}
+.access-area .access-copy {
+  margin: 5px 0 0;
+  max-width: 680px;
+}
+.access-warning {
+  font-weight: 720;
+  color: #893c24;
+  margin-bottom: 8px;
+}
+.categories .access-entry {
+  color: #3f651f;
+  font-weight: 800;
+}
+.source-hub {
+  scroll-margin-top: 16px;
+}
+@media (max-width: 760px) {
+  .access-area,
+  .access-copy {
+    margin-left: 0;
+  }
+  .access-row {
+    gap: 4px 12px;
+  }
+  .access-row .button {
+    font-size: 13px;
+    padding: 0 12px;
+  }
+  .access-area .access-copy {
+    font-size: 12px;
+  }
+  .access-text {
+    font-size: 12px;
+  }
+  .access-row form:has(.button),
+  .access-row .button {
+    width: 100%;
+  }
+  .access-row {
+    justify-content: space-between;
+  }
+  .access-check input {
+    flex-shrink: 0;
+  }
+}

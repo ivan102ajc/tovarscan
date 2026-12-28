@@ -34,9 +34,11 @@ export default async function CatalogPage({
       key={JSON.stringify(params)}
       demo={demo}
       enabled={
+        !process.env.VERCEL &&
         process.env.PRICEAPI_ENABLED === "1" &&
         !!process.env.PRICEAPI_KEY?.trim()
       }
+      connection={get("connection")}
       raw={raw}
       query={q}
       initial={selected}

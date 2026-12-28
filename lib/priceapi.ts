@@ -3,7 +3,16 @@ import type { Marketplace, Product } from "./types";
 import { siteFor, productNumber, isPhoto } from "./market-links";
 
 export type SourcePage = {
-  state: "ok" | "partial" | "error" | "disabled" | "pending" | "limit" | "auth";
+  state:
+    | "ok"
+    | "partial"
+    | "error"
+    | "disabled"
+    | "pending"
+    | "limit"
+    | "auth"
+    | "plan";
+  cost?: number;
   items: Product[];
   more: boolean;
 };

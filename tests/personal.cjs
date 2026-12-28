@@ -1,0 +1,203 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const host = "https://tovarscan.vercel.app",
+  root = host + "/api/priceapi";
+const post = (body, origin = host, cookie = "") =>
+  new Request(root, {
+    method: "POST",
+    headers: {
+      origin,
+      "content-type": "application/x-www-form-urlencoded",
+      cookie,
+    },
+    body: new URLSearchParams(body),
+  });
+const field = {
+  action: "login",
+  q: "кофемашина A+B & #21",
+  sources: "Wildberries,Ozon,invalid",
+  next: "https://example.org",
+};
+test("Вход: только свой сайт, OAuth S256 и зашифрованный возврат к отобранным площадкам", async () => {
+  const { POST } = require("../app/api/priceapi/route.ts");
+  assert.equal((await POST(post(field, "https://other.example"))).status, 403);
+  const start = await POST(post(field));
+  assert.equal(start.status, 303);
+  const url = new URL(start.headers.get("location"));
+  assert.equal(
+    url.origin + url.pathname,
+    "https://priceapi.ru/oauth/authorize",
+  );
+  const p = url.searchParams;
+  assert.equal(p.get("scope"), "mcp");
+  assert.equal(p.get("redirect_uri"), root + "/callback");
+  assert.equal(p.get("resource"), "https://priceapi.ru/mcp");
+  assert.equal(p.get("code_challenge_method"), "S256");
+  assert.match(p.get("code_challenge"), /^[a-zA-Z0-9_-]{43}$/);
+  assert.ok(!p.has("code_verifier"));
+  assert.ok(!url.href.includes("A%2BB"));
+  const cookie = start.headers.get("set-cookie");
+  for (const v of ["__Host-", "HttpOnly", "Secure", "SameSite=Lax", "Path=/"])
+    assert.ok(cookie.includes(v), v);
+  assert.ok(!cookie.includes(p.get("state")));
+  const next = await POST(post(field));
+  assert.notEqual(
+    new URL(next.headers.get("location")).searchParams.get("state"),
+    p.get("state"),
+  );
+  const { GET } = require("../app/api/priceapi/callback/route.ts");
+  const back = (pars, bytes = cookie.split(";")[0]) =>
+    GET(
+      new Request(root + "/callback?" + new URLSearchParams(pars), {
+        headers: { cookie: bytes },
+      }),
+    );
+  const wrong = await back({ state: "invalid", code: "never-use" });
+  assert.equal(wrong.status, 303);
+  assert.match(wrong.headers.get("location"), /connection=invalid/);
+  const cancel = await back({ state: p.get("state"), error: "access_denied" });
+  const page = new URL(cancel.headers.get("location"));
+  assert.equal(page.origin, host);
+  assert.equal(page.pathname, "/catalog");
+  assert.equal(page.searchParams.get("q"), field.q);
+  assert.equal(page.searchParams.get("sources"), "Wildberries,Ozon");
+  assert.equal(page.searchParams.get("connection"), "cancelled");
+  assert.match(cancel.headers.get("set-cookie"), /Max-Age=0/);
+  assert.match(cancel.headers.get("cache-control"), /no-store/);
+  assert.equal(cancel.headers.get("referrer-policy"), "no-referrer");
+});
+const example = require("./fixtures/search.json");
+async function grant() {
+  const { POST } = require("../app/api/priceapi/route.ts");
+  const { GET } = require("../app/api/priceapi/callback/route.ts");
+  const start = await POST(post(field)),
+    url = new URL(start.headers.get("location")),
+    state = url.searchParams.get("state");
+  const r = await GET(
+    new Request(
+      root + "/callback?" + new URLSearchParams({ state, code: "local-grant" }),
+      { headers: { cookie: start.headers.get("set-cookie").split(";")[0] } },
+    ),
+  );
+  assert.match(r.headers.get("location"), /connection=ready/);
+  assert.ok(!r.headers.get("location").includes("local-grant"));
+  const c = r.headers
+    .getSetCookie()
+    .find((s) => s.startsWith("__Host-ts-session="));
+  assert.match(c, /SameSite=Strict/);
+  assert.ok(!c.includes("local-bearer"));
+  return c.split(";")[0];
+}
+const send = (
+  sid,
+  cookie,
+  marketplace = "Wildberries",
+  query = example.query,
+  page = 1,
+) =>
+  require("../app/api/search/route.ts")
+    .POST(
+      new Request(host + "/api/search", {
+        method: "POST",
+        headers: { origin: host, cookie, "content-type": "application/json" },
+        body: JSON.stringify({ marketplace, query, page, session: sid }),
+      }),
+    )
+    .then((r) => r.json());
+test("Вход и запрос через MCP: только сессия своего браузера и бесплатный тариф, полный выход без передачи ключа", async (t) => {
+  const fixture = require("./mcp-fixture.cjs");
+  const log = [];
+  t.mock.method(globalThis, "fetch", fixture.handler(log));
+  const { GET, POST } = require("../app/api/priceapi/route.ts");
+  const inspect = async (cookie) =>
+    (await GET(new Request(root, { headers: { cookie } }))).json();
+  const cookie = await grant();
+  const current = await inspect(cookie);
+  assert.ok(current.sid);
+  assert.ok(!JSON.stringify(current).includes("local-bearer"));
+  assert.equal((await inspect("")).sid, null);
+  assert.equal((await inspect(cookie + "altered")).sid, null);
+  assert.equal((await send("mismatched", cookie)).state, "auth");
+  assert.equal((await send(current.sid, "")).state, "auth");
+  assert.equal(log.filter((v) => v.name === "search_products").length, 0);
+  const a = await send(current.sid, cookie);
+  assert.equal(a.state, "ok");
+  assert.equal(a.items[0].productUrl, example.items[0].url);
+  assert.equal(a.cost, example.cost);
+  assert.ok(!JSON.stringify(a).includes("local-bearer"));
+  const second = await send(current.sid, cookie);
+  assert.deepEqual(a.items, second.items);
+  assert.equal(second.cost, 0);
+  assert.equal(log.filter((v) => v.name === "search_products").length, 1);
+  const other = await grant();
+  const { sid } = await inspect(other);
+  assert.notEqual(sid, current.sid);
+  assert.equal((await send(current.sid, other)).state, "auth");
+  assert.equal((await send(sid, other)).state, "ok");
+  assert.equal(log.filter((v) => v.name === "search_products").length, 2);
+  const end = await POST(post({ ...field, action: "logout" }, host, cookie));
+  assert.ok(
+    end.headers
+      .getSetCookie()
+      .some(
+        (v) => v.startsWith("__Host-ts-session=;") && v.includes("Max-Age=0"),
+      ),
+  );
+});
+test("Не обращаться к поиску при платном плане или исчерпанной квоте", async (t) => {
+  const fixture = require("./mcp-fixture.cjs");
+  const log = [];
+  const account = { active: true, plan: "paid", requests_left: 15 };
+  t.mock.method(globalThis, "fetch", fixture.handler(log, account));
+  for (const [plan, left, status] of [
+    ["paid", 15, "plan"],
+    ["free", 0, "limit"],
+  ]) {
+    account.plan = plan;
+    account.requests_left = left;
+    const cookie = await grant(),
+      { sid } = await (
+        await require("../app/api/priceapi/route.ts").GET(
+          new Request(root, { headers: { cookie } }),
+        )
+      ).json();
+    assert.equal((await send(sid, cookie)).state, status);
+  }
+  assert.equal(log.filter((v) => v.name === "search_products").length, 0);
+});
+test("Даже после успешного поиска повторно проверяем тариф перед новой страницей", async (t) => {
+  const fixture = require("./mcp-fixture.cjs");
+  const log = [];
+  const account = {
+    active: true,
+    plan: "trial",
+    paid_until: null,
+    requests_left: 100,
+  };
+  t.mock.method(globalThis, "fetch", fixture.handler(log, account));
+  const cookie = await grant(),
+    { sid } = await (
+      await require("../app/api/priceapi/route.ts").GET(
+        new Request(root, { headers: { cookie } }),
+      )
+    ).json();
+  assert.equal((await send(sid, cookie)).state, "ok");
+  account.plan = "business";
+  assert.equal(
+    (await send(sid, cookie, "Wildberries", example.query, 2)).state,
+    "plan",
+  );
+  account.plan = "free";
+  account.paid_until = "2027-01-21T00:00:00Z";
+  assert.equal(
+    (await send(sid, cookie, "Wildberries", example.query, 2)).state,
+    "plan",
+  );
+  account.paid_until = null;
+  delete account.requests_left;
+  assert.equal(
+    (await send(sid, cookie, "Wildberries", example.query, 2)).state,
+    "limit",
+  );
+  assert.equal(log.filter((v) => v.name === "search_products").length, 1);
+});

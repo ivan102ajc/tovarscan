@@ -5,6 +5,7 @@ import type { Marketplace, Product } from "@/lib/types";
 import type { SourcePage } from "@/lib/priceapi";
 import { marketplaceSearch, markets } from "@/lib/market-links";
 import { refreshPinned } from "@/lib/store";
+import { ConnectionActions, useAccess } from "./personal-access";
 import { remoteQuery } from "@/lib/search";
 
 // Catalog is keyed by its URL. Only user-selected sources are contacted, never on prefetch.
@@ -20,16 +21,25 @@ export function useMarketplaceSearch(
   local: Product[],
 ) {
   const q = remoteQuery(query);
-  const active = enabled && !!q;
+  const access = useAccess();
+  const [armed, arm] = useState("");
+  const [spent, account] = useState(0);
+  const personal = !!access.sid && armed === access.sid;
+  const active = (enabled || personal) && !!q;
   const [results, update] = useState<Sources>({});
   const running = useRef(new Map<Marketplace, AbortController>());
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    arm("");
+    update({});
+    account(0);
+    return () => {
       for (const r of running.current.values()) r.abort();
       running.current.clear();
-    },
-    [],
-  );
+    };
+  }, [access.sid]);
+  useEffect(() => {
+    if (q && access.sid && access.take(query, selected)) arm(access.sid);
+  }, [query, selected, access, q]);
   async function load(m: Marketplace, page: number) {
     if (!active || running.current.has(m)) return;
     const abort = new AbortController();
@@ -44,7 +54,12 @@ export function useMarketplaceSearch(
       const res = await fetch("/api/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ marketplace: m, query: q, page }),
+        body: JSON.stringify({
+          marketplace: m,
+          query: q,
+          page,
+          ...(personal ? { session: access.sid } : {}),
+        }),
         signal: abort.signal,
       });
       if (!res.ok) throw Error();
@@ -55,6 +70,7 @@ export function useMarketplaceSearch(
     }
     if (abort.signal.aborted) return;
     running.current.delete(m);
+    if (response.cost) account((old) => old + response.cost!);
     if (response.items.length) refreshPinned(response.items);
     const next = new Map([...items, ...response.items].map((p) => [p.id, p]));
     update((old) => ({
@@ -75,7 +91,8 @@ export function useMarketplaceSearch(
         return r && !["loading", "ok", "partial"].includes(r.state);
       })
     : [];
-  const online = markets.flatMap((m) => results[m]?.items || []);
+  const online = active ? markets.flatMap((m) => results[m]?.items || []) : [];
+  const states = current.map((v) => v?.state);
   // Replace only the exact same source URL and seller, never a similar title or SKU.
   const offers = online.length
     ? [
@@ -93,44 +110,61 @@ export function useMarketplaceSearch(
     : local;
   return {
     offers,
+    spent,
+    canStart: !active && !!q,
+    start: () => arm(access.sid),
+    expired: states.includes("auth"),
+    blocked: states.includes("plan"),
+    limited: states.includes("limit"),
+    pending: states.includes("pending"),
     active,
     loading,
     failed,
     partial: active && current.some((r) => r?.state === "partial"),
     more,
     loadMore: () => more.forEach((m) => void load(m, results[m]!.page + 1)),
-    retry: () => failed.forEach((m) => void load(m, results[m]!.page)),
+    retry: () =>
+      failed
+        .filter((m) =>
+          ["pending", "error", "partial"].includes(results[m]!.state),
+        )
+        .forEach((m) => void load(m, results[m]!.page)),
   };
 }
 export function SourceLinks({
+  connection,
   raw,
   selected,
   empty,
   search,
 }: {
+  connection: string;
   raw: string;
   selected: Marketplace[];
   empty: boolean;
   search: ReturnType<typeof useMarketplaceSearch>;
 }) {
-  if (!raw || !selected.length) return null;
+  if (!selected.length) return null;
   const { active, failed, loading, partial, retry } = search;
   const unavailable = failed.length === selected.length;
-  const status = !active
-    ? empty
-      ? "В сохранённой подборке совпадений нет"
-      : "Показаны товары из сохранённой подборки"
-    : loading
-      ? "Ищем на выбранных площадках…"
-      : unavailable
-        ? "Не удалось получить ответы площадок"
-        : failed.length
-          ? "Ответили не все площадки"
-          : partial
-            ? "Часть предложений не удалось проверить"
-            : "Поиск по площадкам завершён";
+  const status = !raw
+    ? "Поиск на маркетплейсах"
+    : !active
+      ? empty
+        ? "В сохранённой подборке совпадений нет"
+        : "Показаны товары из сохранённой подборки"
+      : loading
+        ? "Ищем на выбранных площадках…"
+        : unavailable
+          ? "Не удалось получить ответы площадок"
+          : failed.length
+            ? "Ответили не все площадки"
+            : partial
+              ? "Часть предложений не удалось проверить"
+              : "Поиск по площадкам завершён";
   return (
     <aside
+      id="connect"
       className={"source-hub" + (empty ? " prominent" : "")}
       aria-label="Поиск на площадках"
     >
@@ -138,15 +172,24 @@ export function SourceLinks({
         <Search size={19} aria-hidden="true" />
         <div role="status">
           <strong>{status}</strong>
-          {!active && (
-            <p>
-              Полные каталоги не подключены. Откройте тот же запрос на площадке:
-            </p>
+          {search.blocked && (
+            <p>Бесплатный тариф не подтверждён. Поиск остановлен.</p>
+          )}
+          {search.limited && (
+            <p>Достигнут лимит. Новые запросы приостановлены.</p>
+          )}
+          {search.pending && (
+            <p>Площадка ещё готовит ответ. Повторите поиск позже.</p>
+          )}
+          {search.spent > 0 && (
+            <p>Использовано единиц лимита: {search.spent}</p>
           )}
           {failed.length > 0 && (
             <p>
               Нет ответа: {failed.join(", ")}.{" "}
-              <button onClick={retry}>Повторить поиск</button>
+              {!search.expired && !search.blocked && !search.limited && (
+                <button onClick={retry}>Повторить поиск</button>
+              )}
             </p>
           )}
           {active && !loading && !unavailable && (
@@ -157,21 +200,31 @@ export function SourceLinks({
           )}
         </div>
       </div>
-      <div className="source-links">
-        {selected.map((m) => (
-          <a
-            href={marketplaceSearch(m, raw)}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-search-market={m}
-            key={m}
-            aria-label={`Искать «${raw}» на ${m}`}
-          >
-            {m}
-            <ArrowUpRight size={15} />
-          </a>
-        ))}
-      </div>
+      <ConnectionActions
+        q={raw}
+        selected={selected}
+        connection={connection}
+        start={search.start}
+        canStart={search.canStart}
+        expired={search.expired}
+      />
+      {raw && (
+        <div className="source-links">
+          {selected.map((m) => (
+            <a
+              href={marketplaceSearch(m, raw)}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-search-market={m}
+              key={m}
+              aria-label={`Искать «${raw}» на ${m}`}
+            >
+              {m}
+              <ArrowUpRight size={15} />
+            </a>
+          ))}
+        </div>
+      )}
     </aside>
   );
 }

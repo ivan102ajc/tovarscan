@@ -1,0 +1,172 @@
+import { webkit, chromium } from "playwright";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { readFileSync } from "node:fs";
+const sample = JSON.parse(readFileSync("tests/fixtures/search.json", "utf8"));
+// In-memory routing preserves browser SameSite/Secure behaviour. The destination
+// for every application request is loopback, including the fixed callback URL.
+const host = "https://tovarscan.vercel.app";
+function local(r, context) {
+  return new Promise(async (resolve, reject) => {
+    const headers = await r.allHeaders();
+    delete headers["accept-encoding"];
+    const url = new URL(r.url());
+    // WebKit's intercepted requests do not expose Cookie in allHeaders().
+    // Copy only this disposable context's test cookie to the loopback app.
+    if (!headers.cookie && url.origin === host)
+      headers.cookie = (await context.cookies(host))
+        .filter((c) => c.name.startsWith("__Host-ts-"))
+        .map((c) => c.name + "=" + c.value)
+        .join("; ");
+    const req = http.request(
+      {
+        hostname: "127.0.0.1",
+        port: 3221,
+        method: r.method(),
+        path: url.pathname + url.search,
+        headers: { ...headers, host: url.host },
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("error", reject);
+        res.on("end", () => {
+          const h = { ...res.headers };
+          delete h.connection;
+          delete h["transfer-encoding"];
+          if (h["set-cookie"]) h["set-cookie"] = h["set-cookie"].join("\n");
+          // Playwright routes only the first hop of a server redirect. Promote
+          // each verified 303 to a new, intercepted browser navigation instead.
+          if (res.statusCode === 303) {
+            const next = new URL(h.location);
+            assert.ok(
+              next.origin === host || next.origin === "https://priceapi.ru",
+            );
+            delete h.location;
+            delete h["content-length"];
+            h["content-type"] = "text/html; charset=utf-8";
+            resolve({
+              status: 200,
+              headers: h,
+              body: `<script>location.replace(${JSON.stringify(next.href)})</script>`,
+            });
+            return;
+          }
+          resolve({
+            status: res.statusCode,
+            headers: h,
+            body: Buffer.concat(chunks),
+          });
+        });
+      },
+    );
+    req.on("error", reject);
+    req.end(r.postDataBuffer());
+  });
+}
+for (const type of [chromium, webkit]) {
+  const b = await type.launch();
+  const requests = [],
+    errors = [];
+  try {
+    const context = await b.newContext({
+      viewport: { width: type === webkit ? 375 : 1400, height: 840 },
+    });
+    const p = await context.newPage();
+    p.setDefaultTimeout(7500);
+    p.on("pageerror", (e) => errors.push(e.message));
+    await context.route("**/*", async (route) => {
+      const r = route.request(),
+        u = new URL(r.url());
+      if (u.origin === host) {
+        if (u.pathname === "/api/search") requests.push(r.postDataJSON());
+        return route.fulfill(await local(r, context));
+      }
+      if (
+        u.origin === "https://priceapi.ru" &&
+        u.pathname === "/oauth/authorize"
+      ) {
+        assert.equal(
+          u.searchParams.get("redirect_uri"),
+          host + "/api/priceapi/callback",
+        );
+        const next = new URL(u.searchParams.get("redirect_uri"));
+        next.searchParams.set("state", u.searchParams.get("state"));
+        next.searchParams.set("code", "local-grant");
+        return route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: `<a href="${next.href.replaceAll("&", "&amp;")}">Разрешить в тесте</a>`,
+        });
+      }
+      return route.abort();
+    });
+    const l = (s) => p.locator(s);
+    const button = (name) => p.getByRole("button", { name, exact: true });
+    await p.goto(
+      host +
+        "/catalog?" +
+        new URLSearchParams({ q: sample.query, sources: "Wildberries,Ozon" }),
+    );
+    await button("Войти через PriceAPI").click();
+    await p.getByText("Разрешить в тесте").click();
+    await p.waitForURL(/connection=ready/);
+    assert.equal(new URL(p.url()).searchParams.get("q"), sample.query);
+    await button("Искать на площадках").waitFor();
+    assert.equal(requests.length, 0);
+    assert.equal(await l("[data-search-market]").count(), 2);
+    await button("Искать на площадках").click();
+    await l("[data-offer]").first().waitFor();
+    assert.equal(
+      await l(".source-direct").first().getAttribute("href"),
+      sample.items[0].url,
+    );
+    await l(".source-info")
+      .getByText(/Нет ответа: Ozon/)
+      .waitFor();
+    assert.deepEqual(requests.map((r) => r.marketplace).sort(), [
+      "Ozon",
+      "Wildberries",
+    ]);
+    assert.ok(
+      requests.every(
+        (v) => v.session && !JSON.stringify(v).includes("local-bearer"),
+      ),
+    );
+    assert.equal(
+      await p.evaluate(
+        () =>
+          document.cookie.includes("ts-session") ||
+          JSON.stringify(localStorage).includes("local-bearer"),
+      ),
+      false,
+    );
+    assert.ok(
+      await p.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth + 1,
+      ),
+    );
+    await p.reload();
+    await button("Искать на площадках").waitFor();
+    assert.equal(requests.length, 2);
+    await button("Исключить Ozon").click();
+    await button("Искать на площадках").click();
+    await l("[data-offer]").first().waitFor();
+    assert.equal(requests.length, 3);
+    assert.equal(requests.at(-1).marketplace, "Wildberries");
+    await button("Выйти из PriceAPI").click();
+    await p.waitForURL(/connection=off/);
+    await button("Войти через PriceAPI").waitFor();
+    assert.ok(
+      !(await context.cookies(host)).some((c) => c.name.includes("ts-session")),
+    );
+    assert.equal(await l("[data-offer]").count(), 0);
+    assert.equal(requests.length, 3);
+    assert.deepEqual(errors, []);
+    console.log(
+      type.name(),
+      "✓ изолированная проверка: авторизация, 2 площадки, отказ одной, перезагрузка без запроса, один источник и выход",
+    );
+  } finally {
+    await b.close();
+  }
+}

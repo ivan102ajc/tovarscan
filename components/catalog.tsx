@@ -1,5 +1,7 @@
 "use client";
-import { useState, useEffect } from "react";
+import { Sources } from "./app-shell";
+import { useAccess } from "./personal-access";
+import { useContext, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Grid2X2, List, Search, SlidersHorizontal, X } from "lucide-react";
@@ -18,6 +20,7 @@ import { SourceLinks, useMarketplaceSearch } from "./search-sources";
 import { Cards } from "./product-card";
 import { FiltersSidebar } from "./filters-sidebar";
 export function Catalog({
+  connection,
   offers: local,
   enabled,
   demo,
@@ -28,6 +31,7 @@ export function Catalog({
   sortBy,
   mode,
 }: {
+  connection: string;
   offers: Product[];
   enabled: boolean;
   demo: boolean;
@@ -51,6 +55,11 @@ export function Catalog({
     [rows, view] = useState(false),
     [shown, show] = useState(false),
     [refine, edit] = useState(query);
+  const { setCatalog } = useContext(Sources);
+  const access = useAccess();
+  useEffect(() => {
+    setCatalog(selected);
+  }, [setCatalog, selected]);
   const reset = () => {
     set(defaults);
     change(marketplaces);
@@ -65,7 +74,7 @@ export function Catalog({
     return () => document.removeEventListener("keydown", key);
   }, [shown]);
   const search = useMarketplaceSearch(
-    query,
+    demo || photo.length ? "" : raw,
     selected,
     enabled && !demo && !photo.length,
     local,
@@ -122,6 +131,7 @@ export function Catalog({
           onSubmit={(e) => {
             e.preventDefault();
             remember(refine.trim());
+            if (!demo) access.submit(refine.trim(), selected);
             router.push(
               catalogPath(refine.trim(), selected) + (demo ? "&demo=1" : ""),
             );
@@ -222,8 +232,9 @@ export function Catalog({
               <button onClick={reset}>Сбросить всё</button>
             )}
           </div>
-          {raw && !photo.length && !demo && (
+          {!photo.length && !demo && (
             <SourceLinks
+              connection={connection}
               raw={raw}
               selected={selected}
               empty={

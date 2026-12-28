@@ -12,16 +12,20 @@ import {
 } from "lucide-react";
 import { useList, useProducts } from "@/lib/store";
 import { categories, catalogPath, marketplaces } from "@/lib/mock-data";
+import { useAccess } from "./personal-access";
 import { SearchBox } from "./search";
 import type { Marketplace } from "@/lib/types";
 export const Sources = createContext<{
   selected: Marketplace[];
   set: (v: Marketplace[]) => void;
-}>({ selected: marketplaces, set: () => {} });
+  setCatalog: (v: Marketplace[]) => void;
+}>({ selected: marketplaces, set: () => {}, setCatalog: () => {} });
 export function AppShell({ children }: { children: React.ReactNode }) {
   const allProducts = useProducts();
   const pathname = usePathname();
   const [selected, set] = useState(marketplaces);
+  const [catalog, setCatalog] = useState(marketplaces);
+  const { sid, auto } = useAccess();
   const fav = useList("favorites"),
     comp = useList("compare"),
     alerts = useList("alerts"),
@@ -44,9 +48,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ["/history", "История", History, 0],
     ["/settings", "Уведомления", Bell, reached],
   ] as const;
-  const active = pathname === "/" ? selected : marketplaces;
+  const active =
+    pathname === "/"
+      ? selected
+      : pathname === "/catalog"
+        ? catalog
+        : marketplaces;
   return (
-    <Sources.Provider value={{ selected, set }}>
+    <Sources.Provider value={{ selected, set, setCatalog }}>
       <header className="site-header">
         <div className="container">
           <div className="header-main">
@@ -77,6 +86,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="categories" aria-label="Категории товаров">
             <Link href={catalogPath("", active)}>Все категории</Link>
+            <Link className="access-entry" href="/catalog#connect">
+              {sid
+                ? auto
+                  ? "Поиск включён"
+                  : "Мой PriceAPI"
+                : "Подключить поиск"}
+            </Link>
             {categories.map((c) => (
               <Link key={c.name} href={catalogPath(c.name, active)}>
                 {c.name}
