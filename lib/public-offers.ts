@@ -17,7 +17,10 @@ const digits = (v: unknown) =>
   (typeof v === "string" || Number.isSafeInteger(v))
     ? String(v)
     : "";
-export const unavailable = (): SourcePage => ({
+export const unavailable = (
+  reason: SourcePage["reason"] = "unrecognized",
+): SourcePage => ({
+  reason,
   state: "error",
   items: [],
   more: false,

@@ -79,7 +79,14 @@ async function request(
     !res.headers.get("content-type")?.includes(type)
   ) {
     await res.body?.cancel();
-    return unavailable();
+    if (res.status >= 300 && res.status < 400) {
+      const dest = res.headers.get("location") || "";
+      return unavailable(
+        /captcha|showcaptcha/i.test(dest) ? "challenge" : "redirect",
+      );
+    }
+    if ([401, 403, 429, 498].includes(res.status)) return unavailable("denied");
+    return unavailable(res.ok ? "unrecognized" : "upstream");
   }
   const html = await boundedText(res.body, 5000000);
   if (m === "Wildberries") return parseWildberries(html, page);
@@ -88,7 +95,7 @@ async function request(
       html,
     )
   )
-    return unavailable();
+    return unavailable("challenge");
   if (m === "Яндекс Маркет") {
     const pagination = html.match(
       /"itemsPerPage":\d+,"pageCount":(\d+),"hasNextPage":(true|false),"page":(\d+)/,
@@ -116,7 +123,19 @@ export async function liveSearch(
   try {
     const data = await request(m, q, page, get, document);
     return { ...data, more: data.more && page < maxPage };
-  } catch {
-    return unavailable();
+  } catch (e) {
+    if (e instanceof RangeError) return unavailable("oversize");
+    if (e instanceof Error) {
+      if (e.name === "TimeoutError" || e.name === "AbortError")
+        return unavailable("timeout");
+      if (e.message === "Недоступно") return unavailable("busy");
+      if (e.message === "Не получен документ") return unavailable("upstream");
+      if (e.message.includes("ERR_BLOCKED_BY_CLIENT"))
+        return unavailable("redirect");
+      if (e instanceof SyntaxError) return unavailable("unrecognized");
+      if (m === "AliExpress Россия" && !e.message.includes("page.goto"))
+        return unavailable("browser");
+    }
+    return unavailable("network");
   }
 }

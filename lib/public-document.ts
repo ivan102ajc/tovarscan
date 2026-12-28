@@ -33,7 +33,14 @@ export async function readAliDocument(url: string) {
         throw e;
       });
       options.executablePath = await extracting;
-      options.args = server.args;
+      options.args = server.args.filter(
+        (arg) =>
+          ![
+            "--disable-web-security",
+            "--disable-site-isolation-trials",
+            "--allow-running-insecure-content",
+          ].includes(arg),
+      );
       for (const name of ["LD_LIBRARY_PATH", "FONTCONFIG_PATH"])
         if (process.env[name]) options.env![name] = process.env[name]!;
     }
@@ -76,7 +83,7 @@ export async function readAliDocument(url: string) {
       );
       const response = await page.goto(url, {
         waitUntil: "domcontentloaded",
-        timeout: 8500,
+        timeout: 11500,
       });
       if (
         !response?.ok() ||
@@ -85,7 +92,7 @@ export async function readAliDocument(url: string) {
       )
         throw Error("Не получен документ");
       const body = await response.body();
-      if (body.length > 5000000) throw Error("Лимит размера");
+      if (body.length > 5000000) throw RangeError("Лимит размера");
       return body.toString("utf8");
     } finally {
       await browser.close();

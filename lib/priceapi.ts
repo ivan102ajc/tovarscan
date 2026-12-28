@@ -6,6 +6,17 @@ import type { Marketplace, Product } from "./types";
 import { siteFor, productNumber, isPhoto } from "./market-links";
 
 export type SourcePage = {
+  reason?:
+    | "challenge"
+    | "denied"
+    | "redirect"
+    | "timeout"
+    | "unrecognized"
+    | "network"
+    | "busy"
+    | "browser"
+    | "oversize"
+    | "upstream";
   state:
     | "ok"
     | "partial"

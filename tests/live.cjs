@@ -105,3 +105,32 @@ test("Карточка по гостевой ссылке открывается
     undefined,
   );
 });
+test("Ответ с проверкой посетителя отличается от тайм-аута и пустой выдачи, без публикации ответа площадки", async () => {
+  const { liveSearch } = require("../lib/live-search.ts");
+  for (const [get, reason] of [
+    [async () => new Response("no", { status: 403 }), "denied"],
+    [
+      async () =>
+        new Response("<title>Вы не робот?</title>", {
+          headers: { "content-type": "text/html" },
+        }),
+      "challenge",
+    ],
+    [
+      async () => {
+        throw new DOMException("secret", "TimeoutError");
+      },
+      "timeout",
+    ],
+    [
+      async () =>
+        new Response("unknown", { headers: { "content-type": "text/html" } }),
+      "unrecognized",
+    ],
+  ]) {
+    const row = await liveSearch(markets[2], q, 1, get);
+    assert.equal(row.state, "error");
+    assert.equal(row.reason, reason);
+    assert.equal(JSON.stringify(row).includes("secret"), false);
+  }
+});
