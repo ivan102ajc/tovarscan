@@ -55,6 +55,20 @@ for (const engine of [chromium, webkit]) {
       );
       if (process.env.LIVE_SEARCH) {
         assert.ok(n > 0);
+        assert.ok(
+          await p
+            .locator(".selected .source-pill")
+            .evaluateAll((nodes) =>
+              nodes.every(
+                (el) => el.getBoundingClientRect().right <= innerWidth + 1,
+              ),
+            ),
+          "Состояние каждой площадки должно быть видно без горизонтальной прокрутки",
+        );
+        assert.doesNotMatch(
+          await p.locator("[data-offer]").first().innerText(),
+          /Цена из каталога/,
+        );
         await p
           .locator(".product-image-wrap img")
           .first()

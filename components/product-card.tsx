@@ -63,7 +63,8 @@ export function Price({ p }: { p: Product }) {
         <small className="price-terms">
           {p.price === null
             ? "Откройте предложение"
-            : p.priceNote || "Цена из каталога"}
+            : p.priceNote ||
+              (p.online ? "Цена на момент поиска" : "Цена из каталога")}
         </small>
       )}
     </>

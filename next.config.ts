@@ -1,4 +1,12 @@
 import type { NextConfig } from "next";
+import { realpathSync } from "node:fs";
+import { relative } from "node:path";
+// pnpm links the public dependency name to its package store. A serverless
+// archive cannot contain both a symlink and regular entries nested below it.
+const chromiumBin = relative(
+  process.cwd(),
+  realpathSync("node_modules/@sparticuz/chromium/bin"),
+).replaceAll("\\", "/");
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -7,7 +15,7 @@ const nextConfig: NextConfig = {
     ...(process.env.TOVARSCAN_SESSION_KEY
       ? {}
       : { "/api/**/*": ["./.tovarscan/session.key"] }),
-    "/api/live": ["./node_modules/@sparticuz/chromium/bin/**"],
+    "/api/live": [`./${chromiumBin}/**`],
   },
   async headers() {
     return [

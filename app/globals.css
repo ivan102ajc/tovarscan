@@ -1496,6 +1496,17 @@ footer p {
   .selected {
     flex-wrap: nowrap;
   }
+  .selected[data-live-pending] {
+    flex-wrap: wrap;
+    overflow: visible;
+    gap: 5px;
+    padding: 10px 0 14px;
+  }
+  .selected[data-live-pending] .source-pill button {
+    padding: 5px 8px;
+    gap: 5px;
+    min-height: 34px;
+  }
   .selected button {
     min-height: 38px;
   }
