@@ -147,6 +147,9 @@ export default function Home() {
           </Link>
         ))}
       </div>
+      <p className="muted">
+        Сохранённая подборка · для поиска на площадках введите название товара
+      </p>
       <div className="home-title">
         <div className="tabs">
           {tabs.map((name, i) => (

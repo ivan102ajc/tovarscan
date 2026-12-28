@@ -81,9 +81,12 @@ export function isPhoto(
       !u.username &&
       !u.password &&
       !u.port &&
-      imageHosts[m].some(
+      (imageHosts[m].some(
         (host) => u.hostname === host || u.hostname.endsWith("." + host),
-      ) &&
+      ) ||
+        (m === "AliExpress Россия" &&
+          u.hostname === "st.aestatic.net" &&
+          /^\/items-img-\d+\//.test(u.pathname))) &&
       (m !== "Wildberries" || u.pathname.includes("/" + sourceId + "/images/"))
     );
   } catch {

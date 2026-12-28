@@ -3,11 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Search, X } from "lucide-react";
 import type { Marketplace, Product } from "@/lib/types";
 import type { SourcePage } from "@/lib/priceapi";
-import { marketplaceSearch, markets } from "@/lib/market-links";
+import { marketplaceSearch } from "@/lib/market-links";
 import { refreshPinned, withSavedImages } from "@/lib/store";
 import { ConnectionActions, useAccess } from "./personal-access";
-import { guestKey } from "@/lib/public-sections";
-import { matchesQuery, remoteQuery } from "@/lib/search";
+import { remoteQuery } from "@/lib/search";
 
 // Catalog is keyed by its URL. Only user-selected sources are contacted, never on prefetch.
 type Loaded = Omit<SourcePage, "state"> & {
@@ -20,7 +19,6 @@ export function useMarketplaceSearch(
   selected: Marketplace[],
   enabled: boolean,
   local: Product[],
-  publicSection: string,
 ) {
   const q = remoteQuery(query);
   const access = useAccess();
@@ -28,54 +26,15 @@ export function useMarketplaceSearch(
   const [spent, account] = useState(0);
   const personal = !!access.sid && armed === access.sid;
   const active = (enabled || personal) && !!q;
-  // Same-origin GET, only a category key or a WB article. Never a token or a user query.
-  const key = active ? "" : guestKey(q, selected, local, publicSection);
-  const [guest, setGuest] = useState<{ key: string; items: Product[] }>({
-    key: "",
-    items: [],
-  });
-  useEffect(() => {
-    if (!key || guest.key === key) return;
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 7000);
-    let keep = true;
-    async function collect() {
-      let items: Product[] = [];
-      try {
-        const res = await fetch(`/api/guest/${key}`, {
-          credentials: "omit",
-          signal: controller.signal,
-          referrerPolicy: "no-referrer",
-        });
-        if (res.ok) {
-          const data: Product[] = await res.json();
-          items = data.filter(
-            (p) =>
-              p.images.length > 0 &&
-              (key.startsWith("wb-")
-                ? key === `wb-${p.sourceId}`
-                : matchesQuery({ ...p, online: false }, query)),
-          );
-        }
-      } catch {
-        /* Keep the local results and the direct marketplace links. */
-      } finally {
-        window.clearTimeout(timeout);
-        if (keep) setGuest({ key, items });
-      }
-    }
-    void collect();
-    return () => {
-      keep = false;
-      window.clearTimeout(timeout);
-      controller.abort();
-    };
-  }, [key, guest.key, query]);
+  const live = !!q && !active;
+  const mode = personal ? access.sid : enabled ? "test" : "public";
+  const [revision, refresh] = useState(0);
+  const [loadedMode, setMode] = useState(mode);
   const [results, update] = useState<Sources>({});
   const [tickets, setTickets] = useState<Record<string, string>>({});
   const running = useRef(new Map<Marketplace, AbortController>());
   useEffect(() => {
-    arm("");
+    setMode(mode);
     update({});
     account(0);
     setTickets({});
@@ -83,22 +42,32 @@ export function useMarketplaceSearch(
       for (const r of running.current.values()) r.abort();
       running.current.clear();
     };
-  }, [access.sid]);
+  }, [mode, q, revision]);
+  useEffect(() => {
+    const repeat = () => {
+      if (live) refresh((v) => v + 1);
+    };
+    window.addEventListener("tovarscan:repeat", repeat);
+    return () => window.removeEventListener("tovarscan:repeat", repeat);
+  }, [live]);
   useEffect(() => {
     if (q && access.sid && access.take(query, selected)) arm(access.sid);
   }, [query, selected, access, q]);
   async function load(m: Marketplace, page: number) {
-    if (!active || running.current.has(m)) return;
+    if (!q || running.current.has(m) || loadedMode !== mode) return;
     const abort = new AbortController();
     running.current.set(m, abort);
-    const items = results[m]?.items || [];
+    const items = page > 1 ? results[m]?.items || [] : [];
+    const deadline = AbortSignal.timeout(live ? 24000 : 30000);
     update((old) => ({
       ...old,
       [m]: { state: "loading", page, items, more: false },
     }));
     let response: SourcePage;
     try {
-      const res = await fetch("/api/search", {
+      const res = await fetch(live ? "/api/live" : "/api/search", {
+        cache: "no-store",
+        credentials: live ? "omit" : "same-origin",
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -107,7 +76,7 @@ export function useMarketplaceSearch(
           page,
           ...(personal ? { session: access.sid } : {}),
         }),
-        signal: abort.signal,
+        signal: AbortSignal.any([abort.signal, deadline]),
       });
       if (!res.ok) throw Error();
       response = await res.json();
@@ -131,43 +100,45 @@ export function useMarketplaceSearch(
     }));
   }
   useEffect(() => {
-    if (!active) return;
+    if (!q || mode !== loadedMode) return;
+    for (const [m, controller] of running.current)
+      if (!selected.includes(m) && live) {
+        controller.abort();
+        running.current.delete(m);
+        update((old) => {
+          const next = { ...old };
+          delete next[m];
+          return next;
+        });
+      }
     for (const m of selected) if (!results[m]) void load(m, 1);
-  }, [selected, active, results]);
-  const current = selected.map((m) => results[m]);
-  const loading =
-    (!!key && guest.key !== key) ||
-    (active && current.some((r) => !r || r.state === "loading"));
+  }, [selected, q, mode, loadedMode, results, live]);
+  const current = selected.map((m) =>
+    loadedMode === mode ? results[m] : undefined,
+  );
+  const waiting = q
+    ? current.filter((r) => !r || r.state === "loading").length
+    : 0;
+  const loading = waiting > 0;
   const more = selected.filter((m) => results[m]?.more);
-  const failed = active
-    ? selected.filter((m) => {
-        const r = results[m];
+  const failed = q
+    ? selected.filter((m, i) => {
+        const r = current[i];
         return r && !["loading", "ok", "partial"].includes(r.state);
       })
     : [];
-  const online = active
-    ? markets.flatMap((m) => results[m]?.items || [])
-    : key && guest.key === key
-      ? guest.items
-      : [];
   const states = current.map((v) => v?.state);
-  // Replace only the exact same source URL and seller, never a similar title or SKU.
-  const offers = online.length
-    ? [
-        ...online,
-        ...local.filter(
-          (s) =>
-            !online.some(
-              (p) =>
-                p.productUrl === s.productUrl &&
-                p.seller === s.seller &&
-                p.marketplace === s.marketplace,
-            ),
-        ),
-      ]
-    : local;
+  const offers = q ? current.flatMap((r) => r?.items || []) : local;
   return {
     offers,
+    live,
+    waiting,
+    refresh: () => refresh((v) => v + 1),
+    status: (m: Marketplace) => {
+      const r = results[m];
+      if (!r || r.state === "loading") return "…";
+      return failed.includes(m) ? "нет ответа" : String(r.items.length);
+    },
     tickets,
     photoSession: personal ? access.sid : "",
     spent,
@@ -224,17 +195,18 @@ export function SourceLinks({
   }, [connection]);
   const { active, failed, loading, partial, retry } = search;
   const unavailable = failed.length === selected.length;
-  const status = !active
-    ? "В сохранённой подборке совпадений нет"
-    : loading
-      ? "Ищем на выбранных площадках…"
-      : unavailable
-        ? "Не удалось получить ответы площадок"
-        : failed.length
-          ? "Ответили не все площадки"
-          : partial
-            ? "Часть предложений не удалось проверить"
-            : "Поиск по площадкам завершён";
+  const status =
+    !active && !search.live
+      ? "В сохранённой подборке совпадений нет"
+      : loading
+        ? "Ищем на выбранных площадках…"
+        : unavailable
+          ? "Не удалось получить ответы площадок"
+          : failed.length
+            ? "Ответили не все площадки"
+            : partial
+              ? "Часть предложений не удалось проверить"
+              : "Поиск по площадкам завершён";
   const shortcuts = raw && selected.length > 0 && (
     <div className="source-links">
       {selected.map((m) => (

@@ -123,14 +123,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {c.name}
               </Link>
             ))}
-            <span title="Дата сохранённой подборки, не дата обновления цены">
-              Подборка на{" "}
-              {new Date(allProducts[0].updatedAt).toLocaleDateString("ru-RU", {
-                timeZone: "Europe/Moscow",
-                day: "numeric",
-                month: "short",
-              })}
-            </span>
           </div>
         </div>
       </header>
@@ -142,13 +134,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ТоварСкан
           </Link>
           <div>
-            <Link href="/catalog">Все товары</Link>
+            <Link href="/catalog">Сохранённая подборка</Link>
             <Link href="/settings">Уведомления о цене</Link>
             <Link href="/history">История поиска</Link>
           </div>
           <p>
-            Подборка не охватывает все товары площадок. Проверьте цену и наличие
-            перед покупкой. Условия зависят от региона и способа оплаты.{" "}
+            Поисковый запрос отправляется выбранным площадкам. Проверьте цену и
+            наличие перед покупкой. Условия зависят от региона и способа оплаты.{" "}
             <Link className="underline" href="/catalog?demo=1">
               Демо-каталог
             </Link>

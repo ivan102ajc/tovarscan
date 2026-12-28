@@ -260,7 +260,15 @@ export const reviewCount = (n: number) =>
   plural(n, ["отзыв", "отзыва", "отзывов"]);
 export function productPath(p: Product) {
   const key = guestSource(p);
-  return "/product/" + encodeURIComponent(p.id) + (key ? `?guest=${key}` : "");
+  return (
+    "/product/" +
+    encodeURIComponent(p.id) +
+    (key
+      ? `?guest=${key}`
+      : p.publicCard
+        ? `#card=${encodeURIComponent(p.publicCard)}`
+        : "")
+  );
 }
 export const catalogPath = (q: string, markets = marketplaces) =>
   "/catalog?" +

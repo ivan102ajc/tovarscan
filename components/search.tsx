@@ -80,7 +80,10 @@ export function SearchBox({
     input.current?.blur();
     remember(value);
     access.submit(value, selected);
-    router.push(catalogPath(value, selected));
+    const path = catalogPath(value, selected);
+    if (path === location.pathname + location.search)
+      window.dispatchEvent(new Event("tovarscan:repeat"));
+    else router.push(path);
   }
   function voice() {
     if (listening) {

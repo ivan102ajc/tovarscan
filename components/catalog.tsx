@@ -1,4 +1,5 @@
 "use client";
+import { marketplaceSearch } from "@/lib/market-links";
 import { Sources } from "./app-shell";
 import { useAccess } from "./personal-access";
 import { useContext, useState, useEffect } from "react";
@@ -22,7 +23,7 @@ import { Cards } from "./product-card";
 import { FiltersSidebar } from "./filters-sidebar";
 export function Catalog({
   connection,
-  publicSection,
+  saved,
   offers: local,
   enabled,
   demo,
@@ -34,7 +35,7 @@ export function Catalog({
   mode,
 }: {
   connection: string;
-  publicSection: string;
+  saved: boolean;
   offers: Product[];
   enabled: boolean;
   demo: boolean;
@@ -77,11 +78,10 @@ export function Catalog({
     return () => document.removeEventListener("keydown", key);
   }, [shown]);
   const search = useMarketplaceSearch(
-    demo || photo.length ? "" : raw,
+    demo || saved || photo.length ? "" : raw,
     selected,
     enabled && !demo && !photo.length,
     local,
-    publicSection,
   );
   const { offers } = search;
   const filtered = filterOffers(
@@ -106,7 +106,9 @@ export function Catalog({
     ? query[0].toUpperCase() + query.slice(1)
     : photo.length
       ? "Похожие по фото"
-      : "Каталог";
+      : demo
+        ? "Каталог"
+        : "Сохранённая подборка";
   return (
     <div className="container page-shell">
       {demo && (
@@ -122,7 +124,18 @@ export function Catalog({
           <div className="subpage-head">
             <h1>{headline}</h1>
             <span className="result-count" aria-live="polite">
-              {pluralizeProducts(results.length)}
+              {search.loading && !results.length
+                ? "Ищем на площадках…"
+                : search.live &&
+                    !results.length &&
+                    search.failed.length === selected.length &&
+                    selected.length
+                  ? "Нет ответа"
+                  : pluralizeProducts(results.length)}
+              {search.live &&
+                results.length > 0 &&
+                search.loading &&
+                " · ищем ещё…"}
               {!demo &&
                 !photo.length &&
                 raw &&
@@ -131,13 +144,27 @@ export function Catalog({
                 results.length > 0 &&
                 " в подборке"}
             </span>
+            {search.live && selected.length > 0 && !search.loading && (
+              <button
+                type="button"
+                className="search-now"
+                onClick={search.refresh}
+              >
+                Обновить
+              </button>
+            )}
+            {saved && raw && (
+              <Link className="search-now" href={catalogPath(raw, selected)}>
+                Искать на площадках
+              </Link>
+            )}
             {access.sid && search.canStart && selected.length > 0 && (
               <button
                 type="button"
                 className="search-now"
                 onClick={search.start}
               >
-                <Search size={16} aria-hidden="true" /> Искать на площадках
+                <Search size={16} aria-hidden="true" /> Искать через PriceAPI
               </button>
             )}
           </div>
@@ -158,9 +185,11 @@ export function Catalog({
             e.preventDefault();
             remember(refine.trim());
             if (!demo) access.submit(refine.trim(), selected);
-            router.push(
-              catalogPath(refine.trim(), selected) + (demo ? "&demo=1" : ""),
-            );
+            const path =
+              catalogPath(refine.trim(), selected) + (demo ? "&demo=1" : "");
+            if (path === location.pathname + location.search && search.live)
+              search.refresh();
+            else router.push(path);
           }}
         >
           <Search size={18} />
@@ -224,16 +253,34 @@ export function Catalog({
               </button>
             </div>
           </div>
-          <div className="selected">
+          <div
+            className="selected"
+            data-live-pending={search.live ? search.waiting : undefined}
+          >
             {selected.map((m) => (
-              <button
-                key={m}
-                aria-label={"Исключить " + m}
-                onClick={() => change(selected.filter((x) => x !== m))}
-              >
-                {m}
-                <X size={13} />
-              </button>
+              <span className="source-pill" key={m}>
+                <button
+                  aria-label={"Исключить " + m}
+                  onClick={() => change(selected.filter((x) => x !== m))}
+                >
+                  {m}
+                  {search.live && <small>{search.status(m)}</small>}
+                  <X size={13} />
+                </button>
+                {search.live &&
+                  search.failed.includes(m) &&
+                  offers.length > 0 && (
+                    <a
+                      href={marketplaceSearch(m, raw)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Открыть поиск на ${m}`}
+                      title={`Открыть поиск на ${m}`}
+                    >
+                      ↗
+                    </a>
+                  )}
+              </span>
             ))}
             {Object.entries(f.facets).flatMap(([k, values]) =>
               values.map((v) => (
@@ -288,11 +335,12 @@ export function Catalog({
                   ? "Выберите хотя бы одну площадку"
                   : offers.length
                     ? "Нет товаров с такими фильтрами"
-                    : search.active && search.failed.length === selected.length
+                    : (search.active || search.live) &&
+                        search.failed.length === selected.length
                       ? "Поиск временно недоступен"
                       : demo || !raw || photo.length
                         ? "По вашему запросу ничего не найдено"
-                        : search.active
+                        : search.active || search.live
                           ? "В полученных ответах нет совпадений"
                           : "Попробуйте другой запрос"}
               </h2>
@@ -315,6 +363,18 @@ export function Catalog({
                   </Link>
                 ))}
               </div>
+            </div>
+          )}
+          {search.live && search.failed.length > 0 && offers.length > 0 && (
+            <div className="live-retry">
+              <span>Нет ответа: {search.failed.join(", ")}</span>
+              <button
+                type="button"
+                className="underline"
+                onClick={search.retry}
+              >
+                Повторить поиск
+              </button>
             </div>
           )}
           {search.more.length > 0 && (

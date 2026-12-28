@@ -984,6 +984,39 @@ details[open] summary svg {
   font-size: 12px;
   padding: 7px 12px;
 }
+.source-pill,
+.live-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.source-pill small {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--muted);
+}
+.source-pill a {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--soft);
+  font-size: 17px;
+}
+.source-pill a:hover {
+  background: var(--lime);
+  color: #17201d;
+}
+.live-retry {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin: 20px auto;
+  color: var(--muted);
+  font-size: 13px;
+}
 .results-layout .product-grid.list-view {
   grid-template-columns: minmax(0, 1fr);
   gap: 18px;

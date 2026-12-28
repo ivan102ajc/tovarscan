@@ -39,6 +39,7 @@ for (const type of [chromium, webkit]) {
             Math.min(innerWidth, visualViewport.width) + 1,
         ),
       );
+    await page.route("**/api/live", (r) => r.abort());
     const query = "термосумка ZXQ984174";
     await page.goto("/");
     await page.waitForLoadState("networkidle");
@@ -59,7 +60,7 @@ for (const type of [chromium, webkit]) {
       "Предложить тот же запрос на каждой выбранной площадке",
     );
     assert.equal(await l("[data-offer]").count(), 0);
-    assert.match(await l("main").innerText(), /подборк/i);
+    assert.match(await l("main").innerText(), /Поиск временно недоступен/i);
     await width();
     assert.deepEqual(
       (
@@ -96,10 +97,10 @@ for (const type of [chromium, webkit]) {
         [raw],
       );
     await width();
-    await page.goto("/catalog?q=JBL+Tune520BT");
+    await page.goto("/catalog?saved=1&q=JBL+Tune520BT");
     await l("[data-offer]").first().waitFor();
     assert.equal(await l("[data-offer]").count(), 4);
-    await page.goto("/catalog?q=Casio+MRW200H7E");
+    await page.goto("/catalog?saved=1&q=Casio+MRW200H7E");
     await l('[data-offer="wb72344854"]').waitFor();
     await page.goto("/catalog?q=часы&demo=1");
     await l(".demo-notice").waitFor();

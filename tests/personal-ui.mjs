@@ -90,6 +90,7 @@ for (const type of [chromium, webkit]) {
       if (u.hostname === "ir-20.ozone.ru" && r.resourceType() === "image")
         return route.continue();
       if (u.origin === host) {
+        if (u.pathname === "/api/live") return route.abort();
         if (u.pathname === "/api/search") requests.push(r.postDataJSON());
         return route.fulfill(await local(r, context));
       }
@@ -112,6 +113,24 @@ for (const type of [chromium, webkit]) {
       return route.abort();
     });
     const l = (s) => p.locator(s);
+    async function activate(locator) {
+      if (type !== webkit) return locator.click();
+      await locator.waitFor();
+      await locator.evaluate((el) => {
+        el.scrollIntoView({ block: "center", inline: "center" });
+        const box = el.getBoundingClientRect();
+        if (
+          !el.contains(
+            document.elementFromPoint(
+              box.x + box.width / 2,
+              box.y + box.height / 2,
+            ),
+          )
+        )
+          throw Error("Кнопка перекрыта");
+        el.click();
+      });
+    }
     const button = (name) => p.getByRole("button", { name, exact: true });
     const browse =
       host +
@@ -120,10 +139,14 @@ for (const type of [chromium, webkit]) {
     const winter =
       host +
       "/catalog?" +
-      new URLSearchParams({ q: "зимняя куртка", sources: "Wildberries,Ozon" });
+      new URLSearchParams({
+        saved: "1",
+        q: "зимняя куртка",
+        sources: "Wildberries,Ozon",
+      });
     const settings = p.getByRole("dialog", { name: "Настройки поиска" });
     const openSettings = async () => {
-      await l(".access-entry").click();
+      await activate(l(".access-entry"));
       await settings.waitFor();
     };
     await context.addCookies([
@@ -143,13 +166,17 @@ for (const type of [chromium, webkit]) {
     await settings.getByText(/Сеанс завершён/).waitFor();
     assert.equal(await l(".access-entry").innerText(), "Настройки поиска");
     assert.equal(await p.getByRole("link", { name: "Регистрация" }).count(), 0);
-    await button("Войти через PriceAPI").click();
-    await p.getByText("Разрешить в тесте").click();
+    await activate(button("Войти через PriceAPI"));
+    await activate(p.getByText("Разрешить в тесте"));
     await p.waitForURL(/connection=ready/);
     assert.equal(new URL(p.url()).searchParams.get("q"), "зимняя куртка");
-    await button("Искать на площадках").waitFor();
+    await button("Искать через PriceAPI").waitFor();
     assert.equal(await settings.count(), 0);
-    assert.equal(await l(".source-hub:visible").count(), 0);
+    await l('[data-live-pending="0"]').waitFor();
+    assert.match(
+      await l(".source-hub:visible").innerText(),
+      /Не удалось получить ответы/,
+    );
     assert.doesNotMatch(
       await l("main").innerText(),
       /Регистрация|Войти через PriceAPI|Показаны товары из/,
@@ -159,12 +186,12 @@ for (const type of [chromium, webkit]) {
     assert.equal(await l(".access-entry").innerText(), "Мой PriceAPI");
     assert.equal(await p.getByRole("link", { name: "Регистрация" }).count(), 0);
     assert.ok(await button("Выйти из PriceAPI").isVisible());
-    await button("Закрыть настройки поиска").click();
+    await activate(button("Закрыть настройки поиска"));
     await p.goto(browse);
-    await button("Искать на площадках").waitFor();
+    await button("Искать через PriceAPI").waitFor();
     assert.equal(requests.length, 0);
     assert.equal(await l("[data-search-market]").count(), 2);
-    await button("Искать на площадках").click();
+    await activate(button("Искать через PriceAPI"));
     await l("[data-offer]").first().waitFor();
     assert.equal(
       await l(".source-direct").first().getAttribute("href"),
@@ -215,10 +242,10 @@ for (const type of [chromium, webkit]) {
       "Нет перехода к исходному размеру WB",
     );
     await p.reload();
-    await button("Искать на площадках").waitFor();
+    await button("Искать через PriceAPI").waitFor();
     assert.equal(requests.length, 2);
-    await button("Исключить Ozon").click();
-    await button("Искать на площадках").click();
+    await activate(button("Исключить Ozon"));
+    await activate(button("Искать через PriceAPI"));
     await l("[data-offer]").first().waitFor();
     assert.equal(requests.length, 3);
     assert.equal(requests.at(-1).marketplace, "Wildberries");
@@ -227,7 +254,7 @@ for (const type of [chromium, webkit]) {
         "/catalog?" +
         new URLSearchParams({ q: "проверка фото", sources: "Ozon" }),
     );
-    await button("Искать на площадках").click();
+    await activate(button("Искать через PriceAPI"));
     const firstPhoto = l("[data-offer]")
       .first()
       .locator(".product-image-wrap img");
@@ -246,7 +273,7 @@ for (const type of [chromium, webkit]) {
         await p.evaluate(() => Object.values(localStorage)),
       ).includes(photos[0].photo),
     );
-    await l("[data-offer]").first().locator(".favorite-button").click();
+    await activate(l("[data-offer]").first().locator(".favorite-button"));
     await p.goto(host + "/favorites");
     await verifyPhoto(firstPhoto);
     await p.goto(
@@ -254,27 +281,29 @@ for (const type of [chromium, webkit]) {
         "/catalog?" +
         new URLSearchParams({ q: "проверка фото", sources: "Ozon" }),
     );
-    await button("Искать на площадках").waitFor();
+    await button("Искать через PriceAPI").waitFor();
     assert.equal(requests.filter((r) => !r.photo).length, 4);
     const option = p.getByRole("checkbox", { name: /Если фото нет/ });
     await openSettings();
-    await option.uncheck();
+    assert.ok(await option.isChecked());
+    await activate(option);
+    assert.equal(await option.isChecked(), false);
     await p.reload();
-    await button("Искать на площадках").waitFor();
+    await button("Искать через PriceAPI").waitFor();
     await openSettings();
     assert.equal(
       await option.isChecked(),
       false,
       "Отказ от запросов фото не должен сбрасываться при обновлении вкладки",
     );
-    await button("Закрыть настройки поиска").click();
-    await button("Искать на площадках").click();
+    await activate(button("Закрыть настройки поиска"));
+    await activate(button("Искать через PriceAPI"));
     await verifyPhoto(firstPhoto);
     await p.waitForLoadState("networkidle");
     assert.equal(requests.filter((r) => r.photo).length, photos.length);
     const before = requests.length;
     await openSettings();
-    await button("Выйти из PriceAPI").click();
+    await activate(button("Выйти из PriceAPI"));
     await p.waitForURL(/connection=off/);
     await openSettings();
     await button("Войти через PriceAPI").waitFor();

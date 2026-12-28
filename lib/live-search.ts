@@ -1,0 +1,122 @@
+import { marketplaceSearch } from "./market-links";
+import type { SourcePage } from "./priceapi";
+import type { Marketplace } from "./types";
+import { parseCategory } from "./public-catalog";
+import { fetchWb } from "./wb-guest";
+import {
+  pageOf,
+  unavailable,
+  parseAli,
+  parseWildberries,
+  parseList,
+} from "./public-offers";
+import { readAliDocument } from "./public-document";
+export const maxPage = 10;
+export async function boundedText(
+  body: ReadableStream<Uint8Array>,
+  limit: number,
+) {
+  const reader = body.getReader(),
+    decoder = new TextDecoder();
+  let raw = "",
+    size = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > limit) {
+      await reader.cancel();
+      throw RangeError("Размер ответа");
+    }
+    raw += decoder.decode(value, { stream: true });
+  }
+  return raw + decoder.decode();
+}
+async function request(
+  m: Marketplace,
+  q: string,
+  page: number,
+  get: typeof fetch,
+  document: (url: string) => Promise<string>,
+): Promise<SourcePage> {
+  let url = marketplaceSearch(m, q) + (page > 1 ? `&page=${page}` : "");
+  if (m === "AliExpress Россия") return parseAli(await document(url), q, page);
+  if (m === "Wildberries") {
+    const id = q.match(
+      /^(?:(?:wb|вб|wildberries|артикул)\s*[:№-]?\s*)?([1-9]\d{5,9})$/i,
+    )?.[1];
+    if (id && page === 1) {
+      const items = await fetchWb(id);
+      if (items.length)
+        return pageOf(items.map((p) => ({ ...p, guestSource: `wb-${id}` })));
+    }
+    url =
+      "https://search.wb.ru/exactmatch/ru/common/v9/search?" +
+      new URLSearchParams({
+        appType: "1",
+        curr: "rub",
+        dest: "-1257786",
+        lang: "ru",
+        page: String(page),
+        query: q,
+        resultset: "catalog",
+        sort: "popular",
+        spp: "30",
+      });
+  }
+  const res = await get(url, {
+    method: "GET",
+    redirect: "manual",
+    cache: "no-store",
+    credentials: "omit",
+    headers: { "Accept-Language": "ru-RU,ru;q=0.9" },
+    signal: AbortSignal.timeout(9000),
+  });
+  const type = m === "Wildberries" ? "application/json" : "text/html";
+  if (
+    !res.ok ||
+    !res.body ||
+    !res.headers.get("content-type")?.includes(type)
+  ) {
+    await res.body?.cancel();
+    return unavailable();
+  }
+  const html = await boundedText(res.body, 5000000);
+  if (m === "Wildberries") return parseWildberries(html, page);
+  if (
+    /<title[^>]*>[^<]*(?:captcha|робот|проверка доступа|access denied|just a moment)/i.test(
+      html,
+    )
+  )
+    return unavailable();
+  if (m === "Яндекс Маркет") {
+    const pagination = html.match(
+      /"itemsPerPage":\d+,"pageCount":(\d+),"hasNextPage":(true|false),"page":(\d+)/,
+    );
+    if (pagination ? Number(pagination[3]) !== page : page !== 1)
+      return unavailable();
+    return pageOf(
+      parseCategory(html, ""),
+      pagination?.[2] === "true",
+      pagination?.[1] === "0" &&
+        pagination[2] === "false" &&
+        html.includes('"totalOffers":0'),
+    );
+  }
+  return parseList(m, html);
+}
+// Requests do not share cookies, quota, results or fallback data with PriceAPI.
+export async function liveSearch(
+  m: Marketplace,
+  q: string,
+  page: number,
+  get = fetch,
+  document = readAliDocument,
+): Promise<SourcePage> {
+  try {
+    const data = await request(m, q, page, get, document);
+    return { ...data, more: data.more && page < maxPage };
+  } catch {
+    return unavailable();
+  }
+}

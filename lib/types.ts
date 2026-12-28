@@ -13,6 +13,7 @@ export type Product = {
   gallery?: string[];
   sellerDescription?: string;
   guestSource?: string;
+  publicCard?: string;
   extraTraits?: Record<string, string>;
   id: string;
   title: string;

@@ -2,9 +2,13 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  outputFileTracingIncludes: process.env.TOVARSCAN_SESSION_KEY
-    ? {}
-    : { "/api/**/*": ["./.tovarscan/session.key"] },
+  serverExternalPackages: ["@sparticuz/chromium", "playwright-core"],
+  outputFileTracingIncludes: {
+    ...(process.env.TOVARSCAN_SESSION_KEY
+      ? {}
+      : { "/api/**/*": ["./.tovarscan/session.key"] }),
+    "/api/live": ["./node_modules/@sparticuz/chromium/bin/**"],
+  },
   async headers() {
     return [
       {

@@ -50,7 +50,7 @@ for (const type of [chromium, webkit]) {
         (r, i, rows) =>
           rows.findIndex((o) => o.marketplace === r.marketplace) === i,
       )) {
-      await page.goto("/catalog?q=" + row.sourceId);
+      await page.goto("/catalog?saved=1&q=" + row.sourceId);
       await page.waitForLoadState("networkidle");
       assert.equal(await cards.count(), 1, row.id);
       assert.equal(await cards.first().getAttribute("data-offer"), row.id);
@@ -115,7 +115,7 @@ for (const type of [chromium, webkit]) {
         }))
         .sort(byId),
     );
-    await page.goto("/catalog?q=JBL+Tune+520BT");
+    await page.goto("/catalog?saved=1&q=JBL+Tune+520BT");
     await page.waitForLoadState("networkidle");
     assert.deepEqual(
       (
@@ -135,7 +135,7 @@ for (const type of [chromium, webkit]) {
     await page.goto("/catalog?demo=1&q=часы");
     await l(".demo-notice").waitFor();
     assert.equal(await cards.count(), 60);
-    await page.goto("/catalog?q=часы");
+    await page.goto("/catalog?saved=1&q=часы");
     await page.waitForLoadState("networkidle");
     const ids = await cards.evaluateAll((els) =>
       els.map((e) => e.dataset.offer),

@@ -33,7 +33,7 @@ for (const type of [chromium, webkit]) {
         searches.push(r.method());
     });
     const winter = "зимняя куртка";
-    await p.goto("/catalog?" + new URLSearchParams({ q: winter }));
+    await p.goto("/catalog?" + new URLSearchParams({ saved: "1", q: winter }));
     const grid = p.locator(".product-grid");
     await grid.waitFor();
     await p.waitForLoadState("networkidle");
@@ -135,7 +135,8 @@ for (const type of [chromium, webkit]) {
     await grid.waitFor();
     assert.equal(await dialog.count(), 0);
     await p.goto(
-      "/catalog?" + new URLSearchParams({ q: winter, connection: "cancelled" }),
+      "/catalog?" +
+        new URLSearchParams({ saved: "1", q: winter, connection: "cancelled" }),
     );
     await dialog.waitFor();
     await p.keyboard.press("Escape");
@@ -149,7 +150,7 @@ for (const type of [chromium, webkit]) {
       "Закрытое окно не должно появляться при обновлении",
     );
     assert.equal(new URL(p.url()).searchParams.get("q"), winter);
-    await p.goto("/catalog?q=кофемашина&sources=Wildberries");
+    await p.goto("/catalog?saved=1&q=кофемашина&sources=Wildberries");
     await p.locator(".result-count").waitFor();
     await p.waitForLoadState("networkidle");
     const login = p.getByRole("button", { name: "Войти через PriceAPI" });

@@ -65,11 +65,19 @@ export function decodeOnline(raw: string): Product | null {
       return null;
     if (!guestSource(p)) delete p.guestSource;
     if (
-      p.marketplace !== "Wildberries" ||
+      typeof p.publicCard !== "string" ||
+      !/^[-a-zA-Z0-9._]{100,8000}$/.test(p.publicCard)
+    )
+      delete p.publicCard;
+    if (
       p.images.length !== 6 ||
       !Array.isArray(p.gallery) ||
       p.gallery.length > wbFrameLimit - 6 ||
-      !p.gallery.every((url, i) => url === wbPhoto(p.sourceId!, i + 7))
+      !p.gallery.every((url, i) =>
+        p.marketplace === "Wildberries"
+          ? url === wbPhoto(p.sourceId!, i + 7)
+          : isPhoto(p.marketplace, p.sourceId!, url),
+      )
     )
       delete p.gallery;
     if (

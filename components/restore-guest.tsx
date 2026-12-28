@@ -18,7 +18,11 @@ export function RestoreGuest({ id }: { id: string }) {
   );
   const key = useSearchParams().get("guest");
   const [failed, setFailed] = useState(false);
-  const valid = isGuestLink(id, key);
+  const card =
+    ready && /^#card=[-a-zA-Z0-9._]{100,8000}$/.test(location.hash)
+      ? location.hash.slice(6)
+      : "";
+  const valid = isGuestLink(id, key) || !!card;
   useEffect(() => {
     if (!ready || failed || !valid) return;
     const controller = new AbortController();
@@ -26,17 +30,31 @@ export function RestoreGuest({ id }: { id: string }) {
     let mounted = true;
     async function restore() {
       try {
-        const res = await fetch(`/api/guest/${key}`, {
-          credentials: "omit",
-          referrerPolicy: "no-referrer",
-          signal: controller.signal,
-          redirect: "error",
-        });
+        const res = await fetch(
+          card ? "/api/public-card" : `/api/guest/${key}`,
+          {
+            ...(card
+              ? {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ id, card }),
+                }
+              : {}),
+            credentials: "omit",
+            referrerPolicy: "no-referrer",
+            signal: controller.signal,
+            redirect: "error",
+          },
+        );
         if (!res.ok) throw Error();
         const data: unknown = await res.json();
         const row = Array.isArray(data) && data.find((o) => o?.id === id);
         const product = row && decodeOnline(JSON.stringify(row));
-        if (!product || guestSource(product) !== key) throw Error();
+        if (
+          !product ||
+          (card ? product.publicCard !== card : guestSource(product) !== key)
+        )
+          throw Error();
         if (mounted) keepOffers([product]);
       } catch {
         if (mounted) setFailed(true);
@@ -50,7 +68,7 @@ export function RestoreGuest({ id }: { id: string }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [id, key, valid, ready, failed]);
+  }, [id, key, card, valid, ready, failed]);
   if (!ready || (valid && !failed))
     return (
       <div className="empty-state" role="status">
@@ -66,7 +84,7 @@ export function RestoreGuest({ id }: { id: string }) {
       </h1>
       {valid && (
         <>
-          <p>Площадка не ответила или товар уже не входит в эту подборку.</p>
+          <p>Срок действия ссылки истёк или площадка не ответила.</p>
           <Button variant="outline" onClick={() => setFailed(false)}>
             Повторить
           </Button>

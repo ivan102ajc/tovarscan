@@ -44,7 +44,7 @@ for (const type of [chromium, webkit]) {
       });
     };
     for (const q of ["кофемашина", "ноутбук", "зимняя куртка"]) {
-      await p.goto("/catalog?q=" + encodeURIComponent(q), {
+      await p.goto("/catalog?saved=1&q=" + encodeURIComponent(q), {
         waitUntil: "domcontentloaded",
       });
       await l("[data-offer]").first().waitFor();
@@ -73,7 +73,9 @@ for (const type of [chromium, webkit]) {
       type.name(),
       "✓ предложения с обложками сразу, без экрана входа",
     );
-    await p.goto("/catalog?q=506527461", { waitUntil: "domcontentloaded" });
+    await p.goto("/catalog?saved=1&q=506527461", {
+      waitUntil: "domcontentloaded",
+    });
     await l(".product-title").first().waitFor();
     const sizes = l('[data-offer="wb506527461"] select[aria-label="Размер"]');
     assert.ok(
@@ -144,7 +146,7 @@ for (const type of [chromium, webkit]) {
     );
     await p.reload({ waitUntil: "domcontentloaded" });
     await black();
-    await p.goto("/catalog?q=часы", { waitUntil: "domcontentloaded" });
+    await p.goto("/catalog?saved=1&q=часы", { waitUntil: "domcontentloaded" });
     await black();
     await width();
     await clickVisible(
@@ -162,8 +164,8 @@ for (const type of [chromium, webkit]) {
         ["утюг", "Яндекс Маркет"],
         ["перчатки", "Яндекс Маркет"],
       ]) {
-        const response = p.waitForResponse((r) =>
-          new URL(r.url()).pathname.startsWith("/api/guest/"),
+        const response = p.waitForResponse(
+          (r) => new URL(r.url()).pathname === "/api/live",
         );
         await p.goto(
           "/catalog?" + new URLSearchParams({ q, sources: source }),
@@ -171,7 +173,7 @@ for (const type of [chromium, webkit]) {
         );
         const res = await response;
         assert.equal(res.status(), 200);
-        const items = await res.json();
+        const { items } = await res.json();
         assert.ok(items.length > 0, `${q}: площадка не вернула карточек`);
         const card = l("[data-offer^=online-]").first();
         await card.waitFor();
@@ -195,10 +197,9 @@ for (const type of [chromium, webkit]) {
           visibleText(item.title),
         );
         const shared = new URL(p.url());
-        assert.equal(
-          shared.searchParams.get("guest"),
-          new URL(res.url()).pathname.split("/").at(-1),
-        );
+        if (source === "Wildberries")
+          assert.equal(shared.searchParams.get("guest"), `wb-${q}`);
+        else assert.ok(shared.hash.startsWith("#card="));
         assert.equal(
           await l(".thumbs button").count(),
           item.images.length + (item.gallery?.length || 0),
@@ -221,7 +222,11 @@ for (const type of [chromium, webkit]) {
           const u = new URL(r.url());
           if (u.pathname === "/api/search" || u.hostname === "priceapi.ru")
             calls.push(u.pathname);
-          if (u.pathname.startsWith("/api/guest/")) guestCalls.push(u.pathname);
+          if (
+            u.pathname.startsWith("/api/guest/") ||
+            u.pathname === "/api/public-card"
+          )
+            guestCalls.push(u.pathname);
         });
         try {
           await receiver.goto(shared.href, { waitUntil: "domcontentloaded" });
@@ -242,7 +247,11 @@ for (const type of [chromium, webkit]) {
           await receiver.locator(".main-img img").evaluate((i) => i.decode());
           await receiver.reload();
           await receiver.locator(".detail-content h1").waitFor();
-          assert.deepEqual(guestCalls, [new URL(res.url()).pathname]);
+          assert.deepEqual(guestCalls, [
+            source === "Wildberries"
+              ? `/api/guest/wb-${q}`
+              : "/api/public-card",
+          ]);
           if (q === "утюг") {
             shared.pathname =
               "/product/online-00000000000000000000000000000000";

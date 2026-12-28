@@ -1,3 +1,4 @@
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EncryptJWT, jwtDecrypt, type JWTPayload } from "jose";
@@ -260,4 +261,23 @@ export async function callback(r: Request) {
   } catch {
     return back(f.q, f.sources, "failed");
   }
+}
+// A portable copy of a public offer, not a session or authorization to fetch a URL.
+// This separate audience cannot be used as a login, search or photo ticket.
+const cardAudience = "tovarscan-public-card";
+export async function publicCard(item: Product) {
+  const data = deflateRawSync(JSON.stringify(item)).toString("base64url");
+  if (data.length > 5500) return;
+  return encrypt(cardAudience, { data }, 7 * 86400);
+}
+export async function readPublicCard(id: string, value: string) {
+  if (value.length > 8000) return;
+  const payload = await decrypt(cardAudience, value);
+  if (typeof payload?.data !== "string") return;
+  const row = JSON.parse(
+    inflateRawSync(Buffer.from(payload.data, "base64url"), {
+      maxOutputLength: 65536,
+    }).toString("utf8"),
+  ) as Product;
+  if (row.id === id && row.online === true) return row;
 }

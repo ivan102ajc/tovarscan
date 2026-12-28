@@ -76,9 +76,14 @@ for (const type of [chromium, webkit]) {
     }
     await clickVisible(btn("Популярное"));
     const input = l('input[aria-label="Поиск товаров"]');
+    await page.route("**/api/live", (r) => r.abort());
     await input.fill("чсаы");
     await l("[role=option]").first().waitFor();
     await input.press("Enter");
+    await page.waitForURL((u) => u.searchParams.get("q") === "чсаы");
+    await page.locator('[data-live-pending="0"]').waitFor();
+    assert.equal(await l("[data-offer]").count(), 0);
+    await page.goto("/catalog?saved=1&q=чсаы");
     await count(watches.length);
     await checkWidth();
     assert.equal(await l("h1").innerText(), "Часы");
@@ -137,7 +142,7 @@ for (const type of [chromium, webkit]) {
     await page.reload();
     await l(".price-rule").waitFor();
     assert.equal(await l(".price-rule input").inputValue(), "2550");
-    await page.goto("/catalog?q=телефон");
+    await page.goto("/catalog?saved=1&q=телефон");
     await count(snapshot.filter((p) => p.category === "Смартфоны").length);
     await click(".compare-button");
     await page.goto("/compare");
@@ -152,7 +157,7 @@ for (const type of [chromium, webkit]) {
     await count(0);
     await page.goto("/history");
     await l(".history-row").first().waitFor();
-    await page.goto("/catalog?q=абракадабра");
+    await page.goto("/catalog?saved=1&q=абракадабра");
     await l(".empty-state").getByText("Попробуйте другой запрос").waitFor();
     await checkWidth();
     await page.goto("/");
