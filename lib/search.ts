@@ -152,8 +152,9 @@ function matches(
       : p.price < min || p.price > max
   )
     return false;
-  // The provider already searched this query. Keep its morphology and rankings.
-  if (p.online) return true;
+  // Provider results already searched this query. Public guest results must
+  // still pass local token matching because their endpoint is category-based.
+  if (p.online && !p.guestSource) return true;
   if (category && category !== p.category) return false;
   const traits = Object.entries(p.characteristics).flatMap(([k, v]) =>
     v === "Нет" ? [] : [k, v],

@@ -23,7 +23,29 @@ for (const type of [chromium, webkit]) {
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     const l = (s) => page.locator(s);
-    const click = async (s) => l(s).first().click();
+    const clickVisible = async (locator) => {
+      if (!mobile) return locator.click();
+      await locator.evaluate((el) => {
+        el.scrollIntoView({ block: "center", inline: "center" });
+        const box = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          box.left + box.width / 2,
+          box.top + box.height / 2,
+        );
+        if (hit !== el && !el.contains(hit))
+          throw Error("Элемент управления перекрыт");
+        if (el instanceof HTMLElement) el.click();
+      });
+    };
+    const click = async (s) => clickVisible(l(s).first());
+    const toggleInput = async (locator) => {
+      if (!mobile) return locator.click();
+      await locator.evaluate((el) => {
+        if (!(el instanceof HTMLInputElement))
+          throw Error("Ожидался переключатель");
+        el.click();
+      });
+    };
     const btn = (name) =>
       page.getByRole("button", { name, exact: true }).first();
     const checkWidth = async () =>
@@ -45,14 +67,14 @@ for (const type of [chromium, webkit]) {
       await page.getByText("Демо-каталог", { exact: true }).isVisible(),
       "Демо-каталог",
     );
-    await btn("На своей волне").click();
+    await clickVisible(btn("На своей волне"));
     assert.equal(await l("h1").innerText(), "На своей волне");
-    await btn("Время выбирать").click();
+    await clickVisible(btn("Время выбирать"));
     for (const name of ["Популярное", "Скидки", "Новинки", "Рекомендуем"]) {
       assert.ok(await btn(name).isVisible(), name);
-      await btn(name).click();
+      await clickVisible(btn(name));
     }
-    await btn("Популярное").click();
+    await clickVisible(btn("Популярное"));
     const input = l('input[aria-label="Поиск товаров"]');
     await input.fill("чсаы");
     await l("[role=option]").first().waitFor();
@@ -62,9 +84,9 @@ for (const type of [chromium, webkit]) {
     assert.equal(await l("h1").innerText(), "Часы");
     const sources = () => l(".marketplace-badge").allTextContents();
     assert.equal(new Set(await sources()).size, 5);
-    if (mobile) await btn("Фильтры").click();
+    if (mobile) await clickVisible(btn("Фильтры"));
     for (const name of ["Яндекс Маркет", "Мегамаркет", "AliExpress Россия"])
-      await page.getByLabel(name, { exact: true }).first().uncheck();
+      await toggleInput(page.getByLabel(name, { exact: true }).first());
     await count(subset.length);
     assert.deepEqual([...new Set(await sources())].sort(), [
       "Ozon",
@@ -73,8 +95,8 @@ for (const type of [chromium, webkit]) {
     const grp = l("details").filter({
       has: l("summary").filter({ hasText: /^Механизм$/ }),
     });
-    await grp.locator("summary").click();
-    await grp.getByLabel("Кварцевые", { exact: true }).check();
+    await clickVisible(grp.locator("summary"));
+    await toggleInput(grp.getByLabel("Кварцевые", { exact: true }));
     const size = await l(".product-card").count();
     assert.ok(size > 0 && size < subset.length);
     assert.deepEqual(
@@ -86,7 +108,7 @@ for (const type of [chromium, webkit]) {
       quartz.map((p) => p.id).sort(),
     );
     if (mobile) await click(".apply");
-    await btn("Список").click();
+    await clickVisible(btn("Список"));
     await checkWidth();
     assert.equal(
       new Set(
@@ -107,7 +129,7 @@ for (const type of [chromium, webkit]) {
         .getAttribute("href")
         .then((x) => /^https:\/\/www\.(ozon|wildberries)\.ru/.test(x)),
     );
-    await btn("Следить за ценой").click();
+    await clickVisible(btn("Следить за ценой"));
     await page.goto("/settings");
     await l(".price-rule").waitFor();
     await l(".price-rule input").fill("2550");

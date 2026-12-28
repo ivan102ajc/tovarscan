@@ -113,8 +113,10 @@ export function parseCategory(html: string, category: string): Product[] {
       .filter((p) => p.type === "IMAGE")
       .map((p) => String(obj(p.picture).baseUrl) + "orig")
       .filter(photo);
-    const images =
-      frames[0] === cover ? [...new Set(frames)].slice(0, 6) : [cover];
+    const uniqueFrames = frames[0] === cover ? [...new Set(frames)] : [cover];
+    const images = uniqueFrames.slice(0, 6);
+    const extraGallery =
+      uniqueFrames.length > 6 ? uniqueFrames.slice(6) : undefined;
     const traits: Record<string, string> = {};
     if (typeof card.brand === "string" && card.brand.length < 100)
       traits.Бренд = card.brand;
@@ -135,6 +137,7 @@ export function parseCategory(html: string, category: string): Product[] {
     offers.set(id, {
       id,
       images,
+      ...(extraGallery ? { gallery: extraGallery } : {}),
       category,
       title,
       price,

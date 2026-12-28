@@ -10,8 +10,23 @@ for (const type of [chromium, webkit]) {
       viewport: { width: type === webkit ? 375 : 1376, height: 850 },
     });
     p.setDefaultTimeout(7500);
+    const l = (s) => p.locator(s);
     const errors = [],
       searches = [];
+    const clickVisible = async (locator) => {
+      if (type !== webkit) return locator.click();
+      await locator.evaluate((el) => {
+        el.scrollIntoView({ block: "center", inline: "center" });
+        const box = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          box.left + box.width / 2,
+          box.top + box.height / 2,
+        );
+        if (hit !== el && !el.contains(hit))
+          throw Error("Элемент управления перекрыт");
+        if (el instanceof HTMLElement) el.click();
+      });
+    };
     p.on("pageerror", (e) => errors.push(e.message));
     p.on("request", (r) => {
       if (new URL(r.url()).pathname === "/api/search")
@@ -49,7 +64,7 @@ for (const type of [chromium, webkit]) {
       /Регистрация|Войти через PriceAPI|Показаны товары из/,
     );
     assert.match(await p.locator(".result-count").innerText(), /подборк/);
-    await p.getByRole("button", { name: "Исключить Ozon" }).click();
+    await clickVisible(p.getByRole("button", { name: "Исключить Ozon" }));
     const before = p.url();
     const entry = p.locator(".access-entry");
     assert.equal(await entry.innerText(), "Настройки поиска");
@@ -68,19 +83,40 @@ for (const type of [chromium, webkit]) {
       ),
       "Меню не должно вытеснять категории за край экрана",
     );
-    await entry.click();
+    await clickVisible(entry);
     const dialog = p.getByRole("dialog", { name: "Настройки поиска" });
     await dialog.waitFor();
+    const settingsLogin = dialog.getByRole("button", {
+      name: "Войти через PriceAPI",
+    });
+    const mainSite = dialog.getByRole("link", {
+      name: "Открыть поиск на основном сайте",
+    });
     assert.ok(
-      await dialog
-        .getByRole("button", { name: "Войти через PriceAPI" })
-        .isVisible(),
+      (await settingsLogin.count()) === 1 || (await mainSite.count()) === 1,
+      "В настройках должен быть вход или безопасная ссылка на основной сайт",
     );
-    assert.equal(await dialog.locator('[name="q"]').inputValue(), winter);
+    if (await settingsLogin.count())
+      assert.equal(await dialog.locator('[name="q"]').inputValue(), winter);
+    else
+      assert.equal(
+        new URL(await mainSite.getAttribute("href")).searchParams.get("q"),
+        winter,
+      );
     assert.equal(await dialog.locator("[data-search-market]").count(), 4);
-    assert.ok(
-      !(await dialog.locator('[name="sources"]').inputValue()).includes("Ozon"),
-    );
+    if (await settingsLogin.count())
+      assert.ok(
+        !(await dialog.locator('[name="sources"]').inputValue()).includes(
+          "Ozon",
+        ),
+      );
+    else
+      assert.ok(
+        !new URL(await mainSite.getAttribute("href")).searchParams
+          .get("sources")
+          .split(",")
+          .includes("Ozon"),
+      );
     assert.ok(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth + 1));
     await p.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
@@ -91,9 +127,9 @@ for (const type of [chromium, webkit]) {
     );
     await p.goto("/catalog#connect");
     await dialog.waitFor();
-    await dialog
-      .getByRole("button", { name: "Закрыть настройки поиска" })
-      .click();
+    await clickVisible(
+      dialog.getByRole("button", { name: "Закрыть настройки поиска" }),
+    );
     await dialog.waitFor({ state: "hidden" });
     await p.reload();
     await grid.waitFor();

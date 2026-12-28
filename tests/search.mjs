@@ -16,6 +16,20 @@ for (const type of [chromium, webkit]) {
       if (r.url().includes("/api/search")) calls.push(r.url());
     });
     const l = (s) => page.locator(s);
+    const clickVisible = async (locator) => {
+      if (type !== webkit) return locator.click();
+      await locator.evaluate((el) => {
+        el.scrollIntoView({ block: "center", inline: "center" });
+        const box = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          box.left + box.width / 2,
+          box.top + box.height / 2,
+        );
+        if (hit !== el && !el.contains(hit))
+          throw Error("Элемент управления перекрыт");
+        if (el instanceof HTMLElement) el.click();
+      });
+    };
     page.setDefaultTimeout(9000);
     const width = async () =>
       assert.ok(
@@ -66,11 +80,13 @@ for (const type of [chromium, webkit]) {
         [...new URL(await a.getAttribute("href")).searchParams.values()],
         [query],
       );
-    await page.getByRole("button", { name: "Исключить Ozon" }).click();
+    await clickVisible(page.getByRole("button", { name: "Исключить Ozon" }));
     assert.equal(await links.count(), 4);
     const raw = "робот-пылесос A+B & #21";
     await page.getByLabel("Уточнить запрос").fill(raw);
-    await page.getByRole("button", { name: "Уточнить", exact: true }).click();
+    await clickVisible(
+      page.getByRole("button", { name: "Уточнить", exact: true }),
+    );
     await page.waitForURL((url) => url.searchParams.get("q") === raw);
     await links.first().waitFor();
     assert.equal(await links.count(), 4);

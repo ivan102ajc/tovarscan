@@ -78,6 +78,47 @@ test("Публичная категория: фото и цена относят
   wish.picture = "https://invalid.test/";
   assert.deepEqual(parse(), []);
 });
+test("Публичная категория сохраняет полную проверенную галерею предложения", () => {
+  const { parseCategory } = require("../lib/public-catalog.ts");
+  const widgets = structuredClone(require("./fixtures/category.json"));
+  const gallery =
+    widgets["@marketfront/SnippetConstructor/SimpleGallery/ImageManager"][
+      "/item/gallery/imageManager"
+    ].propsToCreateImages.pictures;
+  for (let i = gallery.length; i < 8; i++)
+    gallery.push({
+      type: "IMAGE",
+      picture: {
+        baseUrl: `https://avatars.mds.yandex.net/get-mpic/19803269/pic${i}distinct/`,
+      },
+    });
+  const [row] = parseCategory(
+    '<noframes data-apiary="patch">' +
+      JSON.stringify({ widgets }) +
+      "</noframes>",
+    "Кофемашины",
+  );
+  assert.equal(row.images.length, 6);
+  assert.equal(row.gallery.length, 2);
+  assert.ok(row.images.at(-1).includes("pic5"));
+  assert.ok(row.gallery[0].includes("pic6distinct"));
+  assert.ok(row.gallery[1].includes("pic7distinct"));
+  assert.ok(row.gallery.every((url) => url.endsWith("orig")));
+});
+test("Гостевые карточки учитывают уточнения запроса, а не только категорию", () => {
+  const { parseCategory } = require("../lib/public-catalog.ts");
+  const widgets = structuredClone(require("./fixtures/category.json"));
+  const [row] = parseCategory(
+    '<noframes data-apiary="patch">' +
+      JSON.stringify({ widgets }) +
+      "</noframes>",
+    "Кофемашины",
+  );
+  const guest = { ...row, online: true, guestSource: "kofemashiny" };
+  assert.equal(searchProducts([guest], "кофемашина").length, 1);
+  assert.equal(searchProducts([guest], "кофемашина 15 бар").length, 1);
+  assert.equal(searchProducts([guest], "кофемашина 999 бар").length, 0);
+});
 test("Ссылки гостевых карточек: только допустимый ключ без токенов, поисковых запросов и чужих артикулов", () => {
   const { productPath } = require("../lib/mock-data.ts");
   const { parseWb } = require("../lib/wb-guest.ts");

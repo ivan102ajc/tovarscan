@@ -24,6 +24,20 @@ for (const type of [chromium, webkit]) {
         page.url(),
       );
     const l = (s) => page.locator(s);
+    const clickVisible = async (locator) => {
+      if (!mobile) return locator.click();
+      await locator.evaluate((el) => {
+        el.scrollIntoView({ block: "center", inline: "center" });
+        const box = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          box.left + box.width / 2,
+          box.top + box.height / 2,
+        );
+        if (hit !== el && !el.contains(hit))
+          throw Error("Элемент управления перекрыт");
+        if (el instanceof HTMLElement) el.click();
+      });
+    };
     const cards = l("[data-offer]");
     await page.goto("/");
     await page.waitForLoadState("networkidle");
@@ -54,7 +68,7 @@ for (const type of [chromium, webkit]) {
         await l(".source-direct").first().getAttribute("href"),
         row.productUrl,
       );
-      await l(".product-title").first().click();
+      await clickVisible(l(".product-title").first());
       await l(".detail-content").waitFor();
       await checkWidth();
       assert.equal(await l(".detail-content h1").textContent(), row.title);

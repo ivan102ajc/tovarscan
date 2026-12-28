@@ -19,6 +19,20 @@ for (const type of [chromium, webkit]) {
     });
     p.on("pageerror", (e) => errors.push(e.message));
     const l = (s) => p.locator(s);
+    const clickVisible = async (locator) => {
+      if (type !== webkit) return locator.click();
+      await locator.evaluate((el) => {
+        el.scrollIntoView({ block: "center", inline: "center" });
+        const box = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          box.left + box.width / 2,
+          box.top + box.height / 2,
+        );
+        if (hit !== el && !el.contains(hit))
+          throw Error("Элемент управления перекрыт");
+        if (el instanceof HTMLElement) el.click();
+      });
+    };
     await p.goto(
       "/catalog?" +
         new URLSearchParams({ q: example.query, sources: "Wildberries,Ozon" }),
@@ -54,15 +68,15 @@ for (const type of [chromium, webkit]) {
       await first.getAttribute("src"),
       /\/1859943327\/images\/c516x688\/1.webp$/,
     );
-    await l(".favorite-button").click();
-    await l(".compare-button").click();
-    await l(".product-title").click();
+    await clickVisible(l(".favorite-button"));
+    await clickVisible(l(".compare-button"));
+    await clickVisible(l(".product-title"));
     await p.waitForURL(/product\/online-/);
     await p.reload();
     await l(".detail-content h1").waitFor();
     assert.equal(await l(".detail-content h1").innerText(), row.title);
     await decoded(l(".main-img img"));
-    await p.getByRole("button", { name: "Следить за ценой" }).click();
+    await clickVisible(p.getByRole("button", { name: "Следить за ценой" }));
     await p.goto("/settings");
     await decoded(l(".price-rule img"));
     await p.goto("/compare");

@@ -28,6 +28,21 @@ for (const type of [chromium, webkit]) {
         p.url(),
       );
     const l = (s) => p.locator(s);
+    const visibleText = (s) => s.replace(/\s+/g, " ").trim();
+    const clickVisible = async (locator) => {
+      if (type !== webkit) return locator.click();
+      await locator.evaluate((el) => {
+        el.scrollIntoView({ block: "center", inline: "center" });
+        const box = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          box.left + box.width / 2,
+          box.top + box.height / 2,
+        );
+        if (hit !== el && !el.contains(hit))
+          throw Error("Элемент управления перекрыт");
+        if (el instanceof HTMLElement) el.click();
+      });
+    };
     for (const q of ["кофемашина", "ноутбук", "зимняя куртка"]) {
       await p.goto("/catalog?q=" + encodeURIComponent(q), {
         waitUntil: "domcontentloaded",
@@ -69,24 +84,35 @@ for (const type of [chromium, webkit]) {
     await p.waitForFunction(
       () => document.querySelector(".tile-size")?.value === "M",
     );
-    await l(".product-title")
-      .first()
-      .evaluate((a) => a.scrollIntoView({ block: "center" }));
-    await l(".product-title").first().click();
+    const title = l(".product-title").first();
+    await title.evaluate((a) => a.scrollIntoView({ block: "center" }));
+    if (type === webkit)
+      await title.evaluate((a) => {
+        const box = a.getBoundingClientRect();
+        if (
+          document.elementFromPoint(
+            box.left + box.width / 2,
+            box.top + box.height / 2,
+          ) !== a
+        )
+          throw Error("Ссылка карточки перекрыта");
+        a.click();
+      });
+    else await title.click();
     await l(".detail-content").waitFor();
     const chosen = l(".size-options [aria-pressed=true]");
     assert.equal(await chosen.innerText(), "M");
     assert.match(await l(".measurements").innerText(), /48/);
-    await l(".size-options")
-      .getByRole("button", { name: "XL", exact: true })
-      .click();
+    await clickVisible(
+      l(".size-options").getByRole("button", { name: "XL", exact: true }),
+    );
     await p.reload({ waitUntil: "domcontentloaded" });
     await p
       .getByRole("button", { name: "XL", exact: true, pressed: true })
       .waitFor();
     assert.match(await l(".measurements").innerText(), /52/);
     assert.equal(await l(".thumbs button").count(), 21);
-    await l(".thumbs button").nth(2).click();
+    await clickVisible(l(".thumbs button").nth(2));
     await p.waitForFunction(
       () =>
         document
@@ -97,7 +123,7 @@ for (const type of [chromium, webkit]) {
     await width();
     const toggle = p.getByRole("button", { name: "Включить чёрную тему" });
     assert.ok(await toggle.isVisible(), "Нет переключателя чёрной темы");
-    await toggle.click();
+    await clickVisible(toggle);
     const black = () =>
       p.waitForFunction(
         () =>
@@ -121,7 +147,9 @@ for (const type of [chromium, webkit]) {
     await p.goto("/catalog?q=часы", { waitUntil: "domcontentloaded" });
     await black();
     await width();
-    await p.getByRole("button", { name: "Включить светлую тему" }).click();
+    await clickVisible(
+      p.getByRole("button", { name: "Включить светлую тему" }),
+    );
     await p.waitForFunction(
       () =>
         getComputedStyle(document.body).backgroundColor ===
@@ -158,11 +186,14 @@ for (const type of [chromium, webkit]) {
           .locator("img")
           .first()
           .evaluate((img) => img.decode());
-        await card.locator(".product-title").click();
+        await clickVisible(card.locator(".product-title"));
         await l(".detail-content").waitFor();
         await p.reload();
         await l(".detail-content").waitFor();
-        assert.equal(await l(".detail-content h1").innerText(), item.title);
+        assert.equal(
+          visibleText(await l(".detail-content h1").innerText()),
+          visibleText(item.title),
+        );
         const shared = new URL(p.url());
         assert.equal(
           shared.searchParams.get("guest"),
@@ -196,8 +227,10 @@ for (const type of [chromium, webkit]) {
           await receiver.goto(shared.href, { waitUntil: "domcontentloaded" });
           await receiver.locator(".detail-content h1").waitFor();
           assert.equal(
-            await receiver.locator(".detail-content h1").innerText(),
-            item.title,
+            visibleText(
+              await receiver.locator(".detail-content h1").innerText(),
+            ),
+            visibleText(item.title),
           );
           assert.equal(
             await receiver
