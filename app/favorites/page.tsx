@@ -1,9 +1,10 @@
 "use client";
 import Link from "next/link";
-import { useList } from "@/lib/store";
-import { allProducts, pluralizeProducts } from "@/lib/mock-data";
+import { useList, useProducts } from "@/lib/store";
+import { pluralizeProducts } from "@/lib/mock-data";
 import { Cards } from "@/components/product-card";
 export default function Favorites() {
+  const allProducts = useProducts();
   const ids = useList("favorites");
   const items = allProducts.filter((p) => ids.includes(p.id));
   return (

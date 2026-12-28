@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/catalog.cjs",
+    "test": "tsx --test tests/catalog.cjs tests/priceapi.cjs",
+    "test:search": "node tests/search.mjs",
     "test:ui": "node tests/shop.mjs",
     "test:sources": "node tests/sources.mjs"
   },

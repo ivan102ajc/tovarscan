@@ -33,6 +33,10 @@ export default async function CatalogPage({
     <Catalog
       key={JSON.stringify(params)}
       demo={demo}
+      enabled={
+        process.env.PRICEAPI_ENABLED === "1" &&
+        !!process.env.PRICEAPI_KEY?.trim()
+      }
       raw={raw}
       query={q}
       initial={selected}

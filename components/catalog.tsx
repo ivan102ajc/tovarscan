@@ -14,10 +14,12 @@ import { searchProducts, sortLabels } from "@/lib/search";
 import { defaults, filterOffers, type Filters } from "@/lib/filters";
 import type { Marketplace, Product, SortOption } from "@/lib/types";
 import { remember } from "@/lib/store";
+import { SourceLinks, useMarketplaceSearch } from "./search-sources";
 import { Cards } from "./product-card";
 import { FiltersSidebar } from "./filters-sidebar";
 export function Catalog({
-  offers,
+  offers: local,
+  enabled,
   demo,
   raw,
   query,
@@ -27,6 +29,7 @@ export function Catalog({
   mode,
 }: {
   offers: Product[];
+  enabled: boolean;
   demo: boolean;
   raw: string;
   query: string;
@@ -61,6 +64,13 @@ export function Catalog({
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, [shown]);
+  const search = useMarketplaceSearch(
+    query,
+    selected,
+    enabled && !demo && !photo.length,
+    local,
+  );
+  const { offers } = search;
   const filtered = filterOffers(
     offers.filter((p) => selected.includes(p.marketplace)),
     f,
@@ -212,39 +222,67 @@ export function Catalog({
               <button onClick={reset}>Сбросить всё</button>
             )}
           </div>
+          {raw && !photo.length && !demo && (
+            <SourceLinks
+              raw={raw}
+              selected={selected}
+              empty={
+                !results.length &&
+                !offers.some((p) => selected.includes(p.marketplace))
+              }
+              search={search}
+            />
+          )}
           {results.length ? (
             <Cards list={results} rows={rows} />
+          ) : search.loading ? (
+            <p className="muted" role="status">
+              Загружаем предложения…
+            </p>
           ) : (
-            <div className="empty-state">
-              <Search size={28} />
-              <h2>По вашему запросу ничего не найдено</h2>
-              <p>
-                Попробуйте изменить запрос, убрать часть фильтров или посмотреть
-                похожие категории.
-              </p>
+            <div className="empty-state empty-results">
+              <h2>
+                {!selected.length
+                  ? "Выберите хотя бы одну площадку"
+                  : offers.length
+                    ? "Нет товаров с такими фильтрами"
+                    : search.active && search.failed.length === selected.length
+                      ? "Поиск временно недоступен"
+                      : demo || !raw || photo.length
+                        ? "По вашему запросу ничего не найдено"
+                        : search.active
+                          ? "В полученных ответах нет совпадений"
+                          : "Попробуйте другой запрос"}
+              </h2>
+              {(selected.length !== marketplaces.length ||
+                JSON.stringify(f) !== JSON.stringify(defaults)) && (
+                <button className="button button-outline" onClick={reset}>
+                  Убрать фильтры
+                </button>
+              )}
               <div className="flex gap-3 justify-center flex-wrap">
                 {categories.map((c) => (
                   <Link
                     className="underline"
-                    href={catalogPath(c.name)}
+                    href={
+                      catalogPath(c.name, selected) + (demo ? "&demo=1" : "")
+                    }
                     key={c.name}
                   >
                     {c.name}
                   </Link>
                 ))}
               </div>
-              <div className="flex gap-2 flex-wrap justify-center">
-                <button className="button button-outline" onClick={reset}>
-                  Убрать фильтры
-                </button>
-                <Link
-                  className="button button-dark"
-                  href="/catalog?sort=popular"
-                >
-                  Показать популярные товары
-                </Link>
-              </div>
             </div>
+          )}
+          {search.more.length > 0 && (
+            <button
+              type="button"
+              className="button button-outline show-more"
+              onClick={search.loadMore}
+            >
+              Показать ещё
+            </button>
           )}
         </section>
       </div>

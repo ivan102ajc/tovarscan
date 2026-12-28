@@ -237,3 +237,15 @@ test("Первая строка общего запроса показывает
     cheapest.map((p) => p.id).sort(),
   );
 });
+test("Модель находится с пробелами и без, цифры из разных полей не склеиваются", () => {
+  const { offers } = require("../lib/mock-data.ts");
+  const ids = (q) =>
+    search(offers, q)
+      .map((p) => p.id)
+      .sort();
+  assert.ok(ids("JBL Tune 520BT").length >= 4);
+  assert.deepEqual(ids("JBL Tune 520 BT"), ids("JBL Tune 520BT"));
+  assert.deepEqual(ids("JBL Tune520BT"), ids("JBL Tune 520BT"));
+  assert.ok(ids("Casio MRW200H7E").includes("wb72344854"));
+  assert.equal(ids("JBL Tune 520BT 999999").length, 0);
+});

@@ -10,13 +10,8 @@ import {
   LayoutGrid,
   ScanSearch,
 } from "lucide-react";
-import { useList } from "@/lib/store";
-import {
-  categories,
-  catalogPath,
-  marketplaces,
-  allProducts,
-} from "@/lib/mock-data";
+import { useList, useProducts } from "@/lib/store";
+import { categories, catalogPath, marketplaces } from "@/lib/mock-data";
 import { SearchBox } from "./search";
 import type { Marketplace } from "@/lib/types";
 export const Sources = createContext<{
@@ -24,6 +19,7 @@ export const Sources = createContext<{
   set: (v: Marketplace[]) => void;
 }>({ selected: marketplaces, set: () => {} });
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const allProducts = useProducts();
   const pathname = usePathname();
   const [selected, set] = useState(marketplaces);
   const fav = useList("favorites"),
@@ -86,8 +82,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {c.name}
               </Link>
             ))}
-            <span title="Не в реальном времени">
-              Каталог на{" "}
+            <span title="Дата сохранённой подборки, не дата обновления цены">
+              Подборка на{" "}
               {new Date(allProducts[0].updatedAt).toLocaleDateString("ru-RU", {
                 timeZone: "Europe/Moscow",
                 day: "numeric",
@@ -110,8 +106,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link href="/history">История поиска</Link>
           </div>
           <p>
-            Данные из карточек и открытых каталогов. Цены не обновляются в
-            реальном времени. Условия зависят от региона и способа оплаты.{" "}
+            Подборка не охватывает все товары площадок. Проверьте цену и наличие
+            перед покупкой. Условия зависят от региона и способа оплаты.{" "}
             <Link className="underline" href="/catalog?demo=1">
               Демо-каталог
             </Link>

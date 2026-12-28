@@ -1,5 +1,8 @@
 "use client";
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, useMemo } from "react";
+import { allProducts } from "./mock-data";
+import { decodeOnline } from "./stored-offer";
+import type { Product } from "./types";
 const event = "tovarscan:storage";
 function subscribe(notify: () => void) {
   window.addEventListener(event, notify);
@@ -72,4 +75,44 @@ export function usePrice(id: string) {
         value === undefined ? other : [...other, id + ":" + value],
       ),
   };
+}
+function unpack(raw: string) {
+  return parse(raw)
+    .map(decodeOnline)
+    .filter((p): p is Product => p !== null);
+}
+// Keep pinned offers, plus recently opened cards. Never evict a pinned record to add a recent view.
+export function keepOffers(items: Product[]) {
+  if (!items.length) return;
+  const old = unpack(read("online"));
+  const pinned = new Set([
+    ...parse(read("favorites")),
+    ...parse(read("compare")),
+    ...parse(read("alerts")).map((x) => x.split(":")[0]),
+  ]);
+  const merged = new Map<string, Product>();
+  for (const p of [...items, ...old])
+    if (p.online && !merged.has(p.id)) merged.set(p.id, p);
+  let recent = 0;
+  const kept = [...merged.values()].filter(
+    (p) => pinned.has(p.id) || recent++ < 40,
+  );
+  const records = kept.map((p) => JSON.stringify(p));
+  if (JSON.stringify(records) !== read("online")) save("online", records);
+}
+export function useProducts() {
+  const raw = useSyncExternalStore(
+    subscribe,
+    () => read("online"),
+    () => "[]",
+  );
+  return useMemo(() => [...allProducts, ...unpack(raw)], [raw]);
+}
+export function refreshPinned(items: Product[]) {
+  const pinned = new Set([
+    ...parse(read("favorites")),
+    ...parse(read("compare")),
+    ...parse(read("alerts")).map((x) => x.split(":")[0]),
+  ]);
+  keepOffers(items.filter((p) => pinned.has(p.id)));
 }

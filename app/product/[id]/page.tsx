@@ -3,19 +3,24 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, Bell } from "lucide-react";
 import { useState } from "react";
-import { usePrice } from "@/lib/store";
+import { usePrice, useProducts } from "@/lib/store";
 import { getProduct, catalogPath } from "@/lib/mock-data";
 import { Stars, Price, Actions } from "@/components/product-card";
 import { Button } from "@/components/ui/button";
 export default function Detail() {
   const { id } = useParams<{ id: string }>();
-  const p = getProduct(id);
+  const all = useProducts();
+  const p = getProduct(id) || all.find((row) => row.id === id);
   const [active, show] = useState(0);
   const { current, set } = usePrice(p?.id || "");
   if (!p)
     return (
       <div className="empty-state">
-        <h1>Товар не найден</h1>
+        <h1>
+          {id.startsWith("online-")
+            ? "Предложение не сохранено в этом браузере"
+            : "Товар не найден"}
+        </h1>
         <Link href="/catalog">Вернуться в каталог</Link>
       </div>
     );
@@ -44,12 +49,27 @@ export default function Detail() {
     <div className="container page-shell">
       <Link className="back" href={catalogPath(p.category)}>
         <ArrowLeft size={17} />
-        {p.category}
+        {p.category || "Каталог"}
       </Link>
       <div className="detail-grid">
         <div className="gallery">
           <div className="main-img">
-            <img src={p.images[active] || p.images[0]} alt={p.title} />
+            {p.images.length ? (
+              <img
+                src={p.images[active] || p.images[0]}
+                referrerPolicy="no-referrer"
+                alt={p.title}
+              />
+            ) : (
+              <a
+                className="missing-photo"
+                target="_blank"
+                rel="noopener noreferrer"
+                href={p.productUrl}
+              >
+                Фото на площадке <ArrowUpRight size={17} />
+              </a>
+            )}
           </div>
           <div className="thumbs">
             {p.images.map((image, i) => (
@@ -68,6 +88,7 @@ export default function Detail() {
           <span className="source-label">
             {p.marketplace}
             {!p.isSnapshot && " · Демо"}
+            {p.online && " · Из поиска"}
           </span>
           <h1>{p.title}</h1>
           <Stars p={p} />
@@ -88,9 +109,11 @@ export default function Detail() {
             </a>
           </Button>
           <p className="muted">
-            {p.isSnapshot
-              ? `Добавлено ${checked} ${p.indexed ? "из открытой выдачи" : "из каталога площадки"}. Цены и доставка могут отличаться в вашем регионе. Проверьте условия и наличие на сайте продавца.`
-              : "Демо: откроется поиск модели на площадке. Цены и условия вымышлены."}
+            {p.online
+              ? `Данные выдачи за ${checked}. Проверьте стоимость и наличие на площадке.`
+              : p.isSnapshot
+                ? `Добавлено ${checked} ${p.indexed ? "из открытой выдачи" : "из каталога площадки"}. Цены и доставка могут отличаться в вашем регионе. Проверьте условия и наличие на сайте продавца.`
+                : "Демо: откроется поиск модели на площадке. Цены и условия вымышлены."}
           </p>
           <Actions full id={p.id} />
           {price === null ? null : current === undefined ? (
@@ -107,7 +130,7 @@ export default function Detail() {
               Настроить уведомление · {current} ₽
             </Link>
           )}
-          <h2>Характеристики</h2>
+          {Object.keys(p.characteristics).length > 0 && <h2>Характеристики</h2>}
           <dl>
             {Object.entries(p.characteristics).map(([k, v]) => (
               <div key={k}>

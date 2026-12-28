@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useList, usePrice, flip } from "@/lib/store";
-import { allProducts, formatPrice, productPath } from "@/lib/mock-data";
+import { useList, usePrice, flip, useProducts } from "@/lib/store";
+import { formatPrice, productPath } from "@/lib/mock-data";
 import type { Product } from "@/lib/types";
 function PriceRule({ p, paused }: { p: Product; paused: boolean }) {
   const { current, set } = usePrice(p.id);
@@ -9,7 +9,11 @@ function PriceRule({ p, paused }: { p: Product; paused: boolean }) {
     !paused && p.inStock && p.price !== null && Number(current) >= p.price;
   return (
     <div className="price-rule">
-      <img src={p.images[0]} alt="" />
+      {p.images[0] ? (
+        <img src={p.images[0]} referrerPolicy="no-referrer" alt="" />
+      ) : (
+        <span className="no-thumb">Без фото</span>
+      )}
       <div>
         <Link href={productPath(p)}>{p.title}</Link>
         <p>
@@ -37,6 +41,7 @@ function PriceRule({ p, paused }: { p: Product; paused: boolean }) {
   );
 }
 export default function Settings() {
+  const allProducts = useProducts();
   const rules = useList("alerts"),
     paused = useList("preferences").includes("pause");
   const items = allProducts.filter((p) =>

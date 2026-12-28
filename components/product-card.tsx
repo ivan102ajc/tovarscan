@@ -9,7 +9,7 @@ import {
   Star,
   Truck,
 } from "lucide-react";
-import { useList, flip } from "@/lib/store";
+import { useList, flip, keepOffers } from "@/lib/store";
 import { formatPrice, productPath, reviewCount, plural } from "@/lib/mock-data";
 import type { Product } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -77,7 +77,13 @@ export function Stars({ p }: { p: Product }) {
       ? reviewCount(p.reviewsCount)
       : p.ratingsCount != null
         ? plural(p.ratingsCount, ["оценка", "оценки", "оценок"])
-        : "";
+        : p.feedbackCount != null
+          ? plural(p.feedbackCount, [
+              "оценка или отзыв",
+              "оценки или отзыва",
+              "оценок или отзывов",
+            ])
+          : "";
   return (
     <div className="stars">
       <Star size={15} fill="currentColor" />
@@ -88,6 +94,10 @@ export function Stars({ p }: { p: Product }) {
 }
 export function ProductCard({ product: p }: { product: Product }) {
   const path = productPath(p);
+  const saveCard = () => {
+    if (p.online) keepOffers([p]);
+  };
+  const [unavailable, fail] = useState(false);
   const [frame, setFrame] = useState(0);
   const label =
     p.marketplace === "AliExpress Россия" ? "AliExpress" : p.marketplace;
@@ -98,7 +108,13 @@ export function ProductCard({ product: p }: { product: Product }) {
         ? "Доставка " + p.deliveryDate
         : "";
   return (
-    <article className="product-card" data-offer={p.id}>
+    <article
+      className="product-card"
+      data-offer={p.id}
+      onClickCapture={saveCard}
+      onAuxClickCapture={saveCard}
+      onContextMenu={saveCard}
+    >
       <div className="product-image-wrap" onMouseLeave={() => setFrame(0)}>
         <Link
           href={path}
@@ -121,18 +137,26 @@ export function ProductCard({ product: p }: { product: Product }) {
             }
           }}
         >
-          <img
-            loading="lazy"
-            src={p.images[frame] || p.images[0]}
-            alt={p.title}
-            className={
-              p.isSnapshot
-                ? "market-image"
-                : /^\/p\/\d/.test(p.images[0])
-                  ? "cutout"
-                  : "scene"
-            }
-          />
+          {!p.images.length || unavailable ? (
+            <span className="missing-photo market-image">
+              Фото на площадке <ArrowUpRight size={16} />
+            </span>
+          ) : (
+            <img
+              referrerPolicy="no-referrer"
+              onError={() => fail(true)}
+              loading="lazy"
+              src={p.images[frame] || p.images[0]}
+              alt={p.title}
+              className={
+                p.isSnapshot
+                  ? "market-image"
+                  : /^\/p\/\d/.test(p.images[0])
+                    ? "cutout"
+                    : "scene"
+              }
+            />
+          )}
         </Link>
         {p.images.length > 1 && (
           <div className="photo-bars" aria-hidden>
@@ -147,6 +171,7 @@ export function ProductCard({ product: p }: { product: Product }) {
         <div className="card-source">
           <span className="marketplace-badge">{p.marketplace}</span>
           {!p.isSnapshot && <b>Демо</b>}
+          {p.online && <b>Из поиска</b>}
           {p.isNew && p.isSnapshot && <b>Новинка</b>}
         </div>
         <Price p={p} />

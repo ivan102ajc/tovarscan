@@ -1,0 +1,96 @@
+import { chromium, webkit } from "playwright";
+import assert from "node:assert/strict";
+const baseURL = process.env.SITE || "http://127.0.0.1:3218";
+for (const type of [chromium, webkit]) {
+  const browser = await type.launch();
+  try {
+    const page = await browser.newPage({
+      baseURL,
+      locale: "ru-RU",
+      viewport: { width: type === webkit ? 390 : 1376, height: 850 },
+    });
+    const errors = [],
+      calls = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("request", (r) => {
+      if (r.url().includes("/api/search")) calls.push(r.url());
+    });
+    const l = (s) => page.locator(s);
+    page.setDefaultTimeout(9000);
+    const width = async () =>
+      assert.ok(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth <=
+            Math.min(innerWidth, visualViewport.width) + 1,
+        ),
+      );
+    const query = "кофемашина";
+    await page.goto("/");
+    await page.waitForLoadState("networkidle");
+    const input = page.getByRole("combobox", { name: "Поиск товаров" });
+    await input.fill(query);
+    await input.press("Enter");
+    await page.waitForURL(/catalog\?q=/);
+    await l(".result-count").waitFor();
+    const links = l("[data-search-market]");
+    assert.equal(
+      await links.count(),
+      5,
+      "Предложить тот же запрос на каждой выбранной площадке",
+    );
+    assert.equal(await l("[data-offer]").count(), 0);
+    assert.match(await l("main").innerText(), /подборк/i);
+    await width();
+    assert.deepEqual(
+      (
+        await links.evaluateAll((nodes) =>
+          nodes.map((n) => new URL(n.href).hostname.replace(/^www\./, "")),
+        )
+      ).sort(),
+      [
+        "aliexpress.ru",
+        "market.yandex.ru",
+        "megamarket.ru",
+        "ozon.ru",
+        "wildberries.ru",
+      ],
+    );
+    for (const a of await links.all())
+      assert.deepEqual(
+        [...new URL(await a.getAttribute("href")).searchParams.values()],
+        [query],
+      );
+    await page.getByRole("button", { name: "Исключить Ozon" }).click();
+    assert.equal(await links.count(), 4);
+    const raw = "робот-пылесос A+B & #21";
+    await page.getByLabel("Уточнить запрос").fill(raw);
+    await page.getByRole("button", { name: "Уточнить", exact: true }).click();
+    await page.waitForURL((url) => url.searchParams.get("q") === raw);
+    await links.first().waitFor();
+    assert.equal(await links.count(), 4);
+    for (const a of await links.all())
+      assert.deepEqual(
+        [...new URL(await a.getAttribute("href")).searchParams.values()],
+        [raw],
+      );
+    await width();
+    await page.goto("/catalog?q=JBL+Tune520BT");
+    await l("[data-offer]").first().waitFor();
+    assert.equal(await l("[data-offer]").count(), 4);
+    await page.goto("/catalog?q=Casio+MRW200H7E");
+    await l('[data-offer="wb72344854"]').waitFor();
+    await page.goto("/catalog?q=часы&demo=1");
+    await l(".demo-notice").waitFor();
+    assert.equal(await links.count(), 0);
+    assert.equal(calls.length, 0);
+    assert.deepEqual(errors, []);
+    console.log(
+      type.name(),
+      baseURL,
+      "поиск без ключа: 5 → 4, точный запрос, модели JBL и Casio, демо, 0 вызовов API",
+    );
+  } finally {
+    await browser.close();
+  }
+}

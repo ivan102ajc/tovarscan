@@ -132,7 +132,7 @@ for (const type of [chromium, webkit]) {
     await l(".history-row").first().waitFor();
     await page.goto("/catalog?q=абракадабра");
     await l(".empty-state")
-      .getByText("По вашему запросу ничего не найдено")
+      .getByText("Попробуйте другой запрос")
       .waitFor();
     await checkWidth();
     await page.goto("/");

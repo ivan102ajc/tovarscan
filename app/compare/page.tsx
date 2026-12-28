@@ -1,14 +1,10 @@
 "use client";
 import Link from "next/link";
-import { useList, flip } from "@/lib/store";
-import {
-  allProducts,
-  formatPrice,
-  productPath,
-  pluralizeProducts,
-} from "@/lib/mock-data";
+import { useList, flip, useProducts } from "@/lib/store";
+import { formatPrice, productPath, pluralizeProducts } from "@/lib/mock-data";
 import type { Product } from "@/lib/types";
 export default function Compare() {
+  const allProducts = useProducts();
   const ids = useList("compare");
   const list = allProducts.filter((p) => ids.includes(p.id));
   const keys = new Set(list.flatMap((p) => Object.keys(p.characteristics)));
@@ -20,6 +16,9 @@ export default function Compare() {
     Рейтинг: (p) => p.rating || "—",
     Оценки: (p) => p.ratingsCount ?? "—",
     Отзывы: (p) => p.reviewsCount ?? "—",
+    ...(list.some((p) => p.feedbackCount != null)
+      ? { "Оценки или отзывы": (p: Product) => p.feedbackCount ?? "—" }
+      : {}),
     Продавец: (p) => p.seller || "На площадке",
     Артикул: (p) => p.sourceId || "Демо",
     Площадка: (p) => p.marketplace,
@@ -53,7 +52,15 @@ export default function Compare() {
                 {list.map((p) => (
                   <th key={p.id} className="compare-product">
                     <Link href={productPath(p)}>
-                      <img src={p.images[0]} alt="" />
+                      {p.images[0] ? (
+                        <img
+                          src={p.images[0]}
+                          referrerPolicy="no-referrer"
+                          alt=""
+                        />
+                      ) : (
+                        <span className="no-thumb">Без фото</span>
+                      )}
                       {p.title}
                     </Link>
                     <button onClick={() => flip("compare", p.id)}>

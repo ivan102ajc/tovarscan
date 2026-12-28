@@ -91,11 +91,15 @@ function words(s: string) {
     .split(/[^a-zа-я0-9]+/)
     .filter(Boolean);
 }
+const budgetPattern =
+  /(?:^|\s)(от|до)\s*(\d[\d\s]*)(?:руб(?:лей|ля)?\.?|₽|р\.?)?(?=\s|$)/gi;
+export const remoteQuery = (q: string) =>
+  q.replace(budgetPattern, " ").replace(/\s+/g, " ").trim();
 function queryData(q: string) {
   let min = 0,
     max = Infinity;
   const stripped = normalize(correctQuery(q)).replace(
-    /(?:^|\s)(от|до)\s*(\d[\d\s]*)(?:руб(?:лей|ля)?\.?|₽|р\.?)?/g,
+    budgetPattern,
     (_, key, digits) => {
       const amount = Number(digits.replace(/\s/g, ""));
       if (key === "от") min = amount;
@@ -118,6 +122,8 @@ function matches(
       : p.price < min || p.price > max
   )
     return false;
+  // The provider already searched this query. Keep its morphology and rankings.
+  if (p.online) return true;
   const traits = Object.entries(p.characteristics).flatMap(([k, v]) =>
     v === "Нет" ? [] : [k, v],
   );
@@ -133,6 +139,25 @@ function matches(
       ...traits,
     ].join(" "),
   );
+  // Model codes may be printed as MRW-200H-7E, MRW200H7E or MRW 200 H 7 E.
+  // Match whole runs of letters and digits within one field, not arbitrary fields.
+  const code = (v: string) =>
+    normalize(v)
+      .match(/[a-zа-я]+|[0-9]+/g)
+      ?.join(" ") || "";
+  const probe = code(tokens.join(" "));
+  if (
+    /\d/.test(probe) &&
+    /[a-z]/.test(probe) &&
+    [
+      p.title,
+      p.characteristics.Модель,
+      [p.characteristics.Бренд, p.characteristics.Модель]
+        .filter(Boolean)
+        .join(" "),
+    ].some((s) => s && ` ${code(s)} `.includes(` ${probe} `))
+  )
+    return true;
   return tokens.every((t) => {
     if (t === "часы") return p.category === "Часы";
     if (t === "смартфон") return p.category === "Смартфоны";
@@ -181,8 +206,12 @@ export function searchProducts(
       case "new":
         return Date.parse(p.updatedAt);
       case "popular":
-        return (p.reviewsCount ?? p.ratingsCount ?? 0) * (p.rating ?? 0);
+        return (
+          (p.reviewsCount ?? p.ratingsCount ?? p.feedbackCount ?? 0) *
+          (p.rating ?? 0)
+        );
       default:
+        if (p.online) return 50;
         return (
           Number(p.sourceId === q) * 40 +
           Number(p.price !== null) * 2 +

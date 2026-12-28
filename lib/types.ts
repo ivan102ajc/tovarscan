@@ -8,7 +8,9 @@ export type Product = {
   id: string;
   title: string;
   description: string;
-  category: Category;
+  category: string;
+  online?: boolean;
+  feedbackCount?: number | null;
   images: string[];
   sourceId?: string;
   priceNote?: string;
