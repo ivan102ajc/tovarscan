@@ -168,7 +168,7 @@ export function ConnectionActions({
   const connected = !!sid && !expired;
   const warning =
     expired || stale
-      ? "Сеанс завершён. Войдите в существующий аккаунт PriceAPI. Повторная регистрация не нужна."
+      ? "Сеанс завершён. Чтобы снова искать через PriceAPI, войдите в свой аккаунт. Повторная регистрация не нужна."
       : connection === "invalid"
         ? "Ссылка входа устарела. Начните вход заново."
         : connection === "cancelled"

@@ -26,7 +26,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [selected, set] = useState(marketplaces);
   const [catalog, setCatalog] = useState(marketplaces);
-  const { sid, auto, expired } = useAccess();
+  const { sid, auto } = useAccess();
   const fav = useList("favorites"),
     comp = useList("compare"),
     alerts = useList("alerts"),
@@ -112,9 +112,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 ? auto
                   ? "Поиск включён"
                   : "Мой PriceAPI"
-                : expired
-                  ? "Войти снова"
-                  : "Настройки поиска"}
+                : "Настройки поиска"}
             </Link>
             {categories.map((c) => (
               <Link

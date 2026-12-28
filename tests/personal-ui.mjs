@@ -136,10 +136,12 @@ for (const type of [chromium, webkit]) {
       },
     ]);
     await p.goto(winter);
-    await l(".access-entry").filter({ hasText: "Войти снова" }).waitFor();
+    await l(".access-entry").filter({ hasText: "Настройки поиска" }).waitFor();
     await l("[data-offer]").first().waitFor();
     assert.equal(await l(".source-hub:visible").count(), 0);
     await openSettings();
+    await settings.getByText(/Сеанс завершён/).waitFor();
+    assert.equal(await l(".access-entry").innerText(), "Настройки поиска");
     assert.equal(await p.getByRole("link", { name: "Регистрация" }).count(), 0);
     await button("Войти через PriceAPI").click();
     await p.getByText("Разрешить в тесте").click();
@@ -153,6 +155,8 @@ for (const type of [chromium, webkit]) {
       /Регистрация|Войти через PriceAPI|Показаны товары из/,
     );
     await openSettings();
+    await settings.getByText(/Сеанс завершён/).waitFor();
+    assert.equal(await l(".access-entry").innerText(), "Настройки поиска");
     assert.equal(await p.getByRole("link", { name: "Регистрация" }).count(), 0);
     assert.ok(await button("Выйти из PriceAPI").isVisible());
     await button("Закрыть настройки поиска").click();

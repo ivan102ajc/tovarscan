@@ -52,6 +52,7 @@ for (const type of [chromium, webkit]) {
     await p.getByRole("button", { name: "Исключить Ozon" }).click();
     const before = p.url();
     const entry = p.locator(".access-entry");
+    assert.equal(await entry.innerText(), "Настройки поиска");
     assert.ok(
       await entry.evaluate(
         (a) => a.getBoundingClientRect().right <= innerWidth,
