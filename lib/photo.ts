@@ -14,7 +14,10 @@ async function sample(src: string) {
   return c.getImageData(0, 0, 16, 16).data;
 }
 export const photoKey = (image: string) =>
-  image.split("/").pop()!.split("-")[0];
+  image
+    .split("/")
+    .pop()!
+    .replace(/-\d+\.webp$/, "");
 export async function similarPhotos(file: File) {
   if (!file.type.startsWith("image/") || file.size > 12 * 1024 * 1024)
     throw Error("Файл должен быть изображением до 12 МБ.");
@@ -23,7 +26,7 @@ export async function similarPhotos(file: File) {
     const input = await sample(src);
     // One small sprite avoids hundreds of image downloads for a single query.
     const sprite = new Image();
-    sprite.src = "/matches.png";
+    sprite.src = `/matches.png?n=${offers.length}`;
     await sprite.decode();
     const canvas = document.createElement("canvas");
     canvas.width = sprite.width;

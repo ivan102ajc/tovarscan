@@ -1,4 +1,5 @@
 import models from "./models.json";
+import { guestSource } from "./guest-link";
 import { offers } from "./offers";
 export { offers };
 import type { Category, Marketplace, Product } from "./types";
@@ -257,8 +258,10 @@ export function pluralizeProducts(n: number) {
 }
 export const reviewCount = (n: number) =>
   plural(n, ["отзыв", "отзыва", "отзывов"]);
-export const productPath = (p: Product) =>
-  "/product/" + encodeURIComponent(p.id);
+export function productPath(p: Product) {
+  const key = guestSource(p);
+  return "/product/" + encodeURIComponent(p.id) + (key ? `?guest=${key}` : "");
+}
 export const catalogPath = (q: string, markets = marketplaces) =>
   "/catalog?" +
   new URLSearchParams({

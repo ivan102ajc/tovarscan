@@ -11,6 +11,8 @@ export type SizeOption = {
 export type Product = {
   sizes?: SizeOption[];
   gallery?: string[];
+  sellerDescription?: string;
+  guestSource?: string;
   extraTraits?: Record<string, string>;
   id: string;
   title: string;

@@ -20,13 +20,16 @@ export async function GET(
   const hit = cache.get(key),
     now = Date.now();
   const reply = (items: Product[]) =>
-    Response.json(items, {
-      headers: {
-        "Cache-Control": items.length
-          ? "public, max-age=120, s-maxage=900"
-          : "public, max-age=30, s-maxage=120",
+    Response.json(
+      items.map((item) => ({ ...item, guestSource: key })),
+      {
+        headers: {
+          "Cache-Control": items.length
+            ? "public, max-age=120, s-maxage=900"
+            : "public, max-age=30, s-maxage=120",
+        },
       },
-    });
+    );
   if (hit && hit.until > now) return reply(hit.items);
   let work = pending.get(key);
   if (!work) {

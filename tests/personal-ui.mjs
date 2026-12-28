@@ -155,8 +155,8 @@ for (const type of [chromium, webkit]) {
       /Регистрация|Войти через PriceAPI|Показаны товары из/,
     );
     await openSettings();
-    await settings.getByText(/Сеанс завершён/).waitFor();
-    assert.equal(await l(".access-entry").innerText(), "Настройки поиска");
+    assert.equal(await settings.getByText(/Сеанс завершён/).count(), 0);
+    assert.equal(await l(".access-entry").innerText(), "Мой PriceAPI");
     assert.equal(await p.getByRole("link", { name: "Регистрация" }).count(), 0);
     assert.ok(await button("Выйти из PriceAPI").isVisible());
     await button("Закрыть настройки поиска").click();

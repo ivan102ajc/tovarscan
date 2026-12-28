@@ -1,4 +1,5 @@
-import { wbPhoto } from "./wb-photos";
+import { guestSource } from "./guest-link";
+import { wbPhoto, wbFrameLimit } from "./wb-photos";
 import { isPhoto, markets, productNumber } from "./market-links";
 import type { Product } from "./types";
 
@@ -62,7 +63,21 @@ export function decodeOnline(raw: string): Product | null {
       )
     )
       return null;
-    delete p.gallery;
+    if (!guestSource(p)) delete p.guestSource;
+    if (
+      p.marketplace !== "Wildberries" ||
+      p.images.length !== 6 ||
+      !Array.isArray(p.gallery) ||
+      p.gallery.length > wbFrameLimit - 6 ||
+      !p.gallery.every((url, i) => url === wbPhoto(p.sourceId!, i + 7))
+    )
+      delete p.gallery;
+    if (
+      p.marketplace !== "Wildberries" ||
+      typeof p.sellerDescription !== "string" ||
+      p.sellerDescription.length > 12000
+    )
+      delete p.sellerDescription;
     if (
       p.marketplace !== "Wildberries" ||
       !Array.isArray(p.sizes) ||

@@ -26,6 +26,19 @@ test("Артикул WB: размерная сетка с мерками, не �
   assert.ok(jacket.gallery?.length > 2);
   assert.ok(jacket.gallery.every((url) => url.includes("/506527461/images/")));
 });
+test("Поиск по фото: у каждой обложки есть собственный ключ и миниатюра", async () => {
+  const { photoKey } = require("../lib/photo.ts");
+  const sharp = require("node:module").createRequire(
+    require.resolve("next/package.json"),
+  )("sharp");
+  const image = await sharp("public/matches.png").metadata();
+  assert.equal(image.width, 256);
+  assert.equal(image.height, Math.ceil(offers.length / 16) * 16);
+  assert.deepEqual(
+    offers.map((p) => photoKey(p.images[0])),
+    offers.map((p) => p.id),
+  );
+});
 test("Гостевой каталог: реальные фото, цены и характеристики без входа", () => {
   for (const q of ["кофемашина", "ноутбук"]) {
     const cards = searchProducts(offers, q);
@@ -65,6 +78,33 @@ test("Публичная категория: фото и цена относят
   wish.picture = "https://invalid.test/";
   assert.deepEqual(parse(), []);
 });
+test("Ссылки гостевых карточек: только допустимый ключ без токенов, поисковых запросов и чужих артикулов", () => {
+  const { productPath } = require("../lib/mock-data.ts");
+  const { parseWb } = require("../lib/wb-guest.ts");
+  const p = parseWb("506527461", require("./fixtures/wb-card.json"));
+  const url = "/product/" + p.id;
+  assert.equal(
+    productPath({ ...p, guestSource: "wb-506527461" }),
+    url + "?guest=wb-506527461",
+  );
+  for (const guestSource of [
+    "wb-577312866",
+    "../priceapi",
+    "utyugi",
+    "https://invalid.test",
+    "wb-506527461?token=test",
+    undefined,
+  ])
+    assert.equal(productPath({ ...p, guestSource }), url);
+  assert.equal(
+    productPath({ ...p, marketplace: "Яндекс Маркет", guestSource: "utyugi" }),
+    url + "?guest=utyugi",
+  );
+  assert.equal(
+    productPath({ ...offers[0], guestSource: "utyugi" }),
+    "/product/" + offers[0].id,
+  );
+});
 test("Гостевой запрос: только определённая категория или артикул выбранной площадки", async () => {
   const { guestKey } = require("../lib/public-sections.ts");
   assert.equal(guestKey("кофемашина", ["Яндекс Маркет"], []), "kofemashiny");
@@ -90,6 +130,43 @@ test("Гостевой запрос: только определённая ка�
       })
     ).status,
     404,
+  );
+});
+test("Гостевая карточка WB: все кадры артикула и описание сохраняются при повторном открытии", () => {
+  const { parseWb } = require("../lib/wb-guest.ts");
+  const { decodeOnline } = require("../lib/stored-offer.ts");
+  const original = require("./fixtures/wb-card.json");
+  const data = {
+    ...original,
+    description: "Проверка сохранения описания от продавца.",
+  };
+  const card = parseWb(String(data.nm_id), data);
+  const saved = decodeOnline(JSON.stringify(card));
+  assert.equal(
+    saved.images.length + (saved.gallery?.length || 0),
+    data.media.photo_count,
+  );
+  assert.ok(saved.gallery.at(-1).endsWith("/506527461/images/big/21.webp"));
+  assert.equal(saved.sellerDescription, data.description);
+  for (const bad of [
+    {
+      gallery: [
+        saved.gallery[0].replace("506527461/images", "111111111/images"),
+      ],
+    },
+    { images: card.images.slice(0, 1) },
+    { gallery: [...Array(1000).fill(saved.gallery[0])] },
+    { gallery: ["https://invalid.test/0.webp"] },
+  ]) {
+    assert.equal(
+      decodeOnline(JSON.stringify({ ...card, ...bad })).gallery,
+      undefined,
+    );
+  }
+  assert.equal(
+    decodeOnline(JSON.stringify({ ...card, sellerDescription: {} }))
+      .sellerDescription,
+    undefined,
   );
 });
 test("По артикулу WB: только тот же товар, размеры сохраняются в деталях без выдуманной цены", () => {

@@ -131,9 +131,7 @@ for (const type of [chromium, webkit]) {
     await page.goto("/history");
     await l(".history-row").first().waitFor();
     await page.goto("/catalog?q=абракадабра");
-    await l(".empty-state")
-      .getByText("Попробуйте другой запрос")
-      .waitFor();
+    await l(".empty-state").getByText("Попробуйте другой запрос").waitFor();
     await checkWidth();
     await page.goto("/");
     await l("input[type=file]").setInputFiles(
@@ -145,6 +143,18 @@ for (const type of [chromium, webkit]) {
       await l(".product-card").first().getAttribute("data-offer"),
       "wb72344854",
     );
+    const imported = snapshot.findLast((p) => p.id.startsWith("ym-"));
+    await page.goto("/");
+    await l("input[type=file]").setInputFiles(
+      `public/offers/${imported.id}-0.webp`,
+    );
+    await page.waitForURL(/photo=/);
+    await l(".product-card").first().waitFor();
+    assert.equal(
+      await l(".product-card").first().getAttribute("data-offer"),
+      imported.id,
+    );
+    assert.ok((await l(".product-card").count()) <= 4);
     assert.deepEqual(errors, []);
     console.log(
       type.name(),

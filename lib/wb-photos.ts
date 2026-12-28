@@ -9,12 +9,13 @@ const lastVolume = [
   18053, 18821, 19589, 20357, 21125, 21893, 22661, 23429, 24197, 24965, 25733,
   26501, 27269, 28037, 28805, 29573, 30341, 31109, 31877, 32645, 33413,
 ];
-export function wbPhoto(id: string) {
+export const wbFrameLimit = 64;
+export function wbPhoto(id: string, frame = 1) {
   if (!/^[1-9]\d{0,9}$/.test(id)) return;
   const n = Number(id),
     volume = Math.floor(n / 100000);
   const index = lastVolume.findIndex((max) => volume <= max);
   if (index < 0) return;
   const basket = String(index + 1).padStart(2, "0");
-  return `https://basket-${basket}.wbbasket.ru/vol${volume}/part${Math.floor(n / 1000)}/${id}/images/big/1.webp`;
+  return `https://basket-${basket}.wbbasket.ru/vol${volume}/part${Math.floor(n / 1000)}/${id}/images/big/${frame}.webp`;
 }

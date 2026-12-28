@@ -1,4 +1,5 @@
 "use client";
+import { RestoreGuest } from "@/components/restore-guest";
 import { SizeChoice } from "@/components/size-choice";
 import { OfferImage } from "@/components/offer-image";
 import Link from "next/link";
@@ -15,14 +16,11 @@ export default function Detail() {
   const p = getProduct(id) || all.find((row) => row.id === id);
   const [active, show] = useState(0);
   const { current, set } = usePrice(p?.id || "");
+  if (!p && id.startsWith("online-")) return <RestoreGuest key={id} id={id} />;
   if (!p)
     return (
       <div className="empty-state">
-        <h1>
-          {id.startsWith("online-")
-            ? "Предложение не сохранено в этом браузере"
-            : "Товар не найден"}
-        </h1>
+        <h1>Товар не найден</h1>
         <Link href="/catalog">Вернуться в каталог</Link>
       </div>
     );
@@ -159,6 +157,12 @@ export default function Detail() {
               ),
             )}
           </dl>
+          {p.sellerDescription && (
+            <>
+              <h2>Описание продавца</h2>
+              <p className="seller-description">{p.sellerDescription}</p>
+            </>
+          )}
           <h2>Отзывы</h2>
           {p.isSnapshot ? (
             <a

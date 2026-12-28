@@ -4,9 +4,16 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { categoryUrl, fetchCategory } from "../lib/public-catalog";
 import { sections } from "../lib/public-sections";
+import { buildPhotoIndex } from "./photo-index";
 const sharp = createRequire(require.resolve("next/package.json"))("sharp");
 async function main() {
   const slugs = process.argv.slice(2);
+  if (slugs.length === 1 && slugs[0] === "--photos-only") {
+    await buildPhotoIndex(
+      JSON.parse(await readFile("lib/snapshot.json", "utf8")),
+    );
+    return;
+  }
   if (!slugs.length || slugs.some((s) => !sections.some(([k]) => k === s)))
     throw new Error("Укажите категории из lib/public-sections.ts");
   const snapshot = JSON.parse(await readFile("lib/snapshot.json", "utf8"));
@@ -114,6 +121,7 @@ async function main() {
       );
     }
   }
+  await buildPhotoIndex(snapshot);
   console.log("Всего", snapshot.length);
 }
 void main();

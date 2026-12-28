@@ -163,12 +163,73 @@ for (const type of [chromium, webkit]) {
         await p.reload();
         await l(".detail-content").waitFor();
         assert.equal(await l(".detail-content h1").innerText(), item.title);
+        const shared = new URL(p.url());
+        assert.equal(
+          shared.searchParams.get("guest"),
+          new URL(res.url()).pathname.split("/").at(-1),
+        );
+        assert.equal(
+          await l(".thumbs button").count(),
+          item.images.length + (item.gallery?.length || 0),
+        );
+        if (item.sellerDescription)
+          assert.equal(
+            await l(".seller-description").textContent(),
+            item.sellerDescription,
+          );
+        // New browser, no local storage, account, cookies or previous results.
+        const receiver = await b.newPage({
+          baseURL,
+          viewport: p.viewportSize(),
+          locale: "ru-RU",
+        });
+        receiver.setDefaultTimeout(13000);
+        receiver.on("pageerror", (e) => errors.push(e.message));
+        const guestCalls = [];
+        receiver.on("request", (r) => {
+          const u = new URL(r.url());
+          if (u.pathname === "/api/search" || u.hostname === "priceapi.ru")
+            calls.push(u.pathname);
+          if (u.pathname.startsWith("/api/guest/")) guestCalls.push(u.pathname);
+        });
+        try {
+          await receiver.goto(shared.href, { waitUntil: "domcontentloaded" });
+          await receiver.locator(".detail-content h1").waitFor();
+          assert.equal(
+            await receiver.locator(".detail-content h1").innerText(),
+            item.title,
+          );
+          assert.equal(
+            await receiver
+              .locator(".detail-content a[target=_blank]")
+              .first()
+              .getAttribute("href"),
+            item.productUrl,
+          );
+          await receiver.locator(".main-img img").evaluate((i) => i.decode());
+          await receiver.reload();
+          await receiver.locator(".detail-content h1").waitFor();
+          assert.deepEqual(guestCalls, [new URL(res.url()).pathname]);
+          if (q === "утюг") {
+            shared.pathname =
+              "/product/online-00000000000000000000000000000000";
+            await receiver.goto(shared.href);
+            await receiver
+              .getByRole("heading", {
+                name: "Не удалось загрузить это предложение",
+              })
+              .waitFor();
+            assert.equal(await receiver.locator(".detail-content").count(), 0);
+          }
+        } finally {
+          await receiver.close();
+        }
         await width();
         console.log(
           type.name(),
           q,
           items.length,
-          "публичный ответ без аккаунта, переход и обновление",
+          "без входа, переход по ссылке в другом браузере и обновление",
         );
       }
     }

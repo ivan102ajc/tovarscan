@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { wbPhoto } from "./wb-photos";
+import { wbPhoto, wbFrameLimit } from "./wb-photos";
 import type { Product, SizeOption } from "./types";
 const text = (v: unknown, limit = 120) =>
   typeof v === "string" && v.trim().length <= limit ? v.trim() : "";
@@ -10,6 +10,7 @@ export function parseWb(id: string, data: unknown): Product | null {
   const card = data as {
     nm_id?: number;
     imt_name?: string;
+    description?: string;
     subj_name?: string;
     selling?: { supplier_id?: number; brand_name?: string };
     media?: { photo_count?: number };
@@ -65,8 +66,9 @@ export function parseWb(id: string, data: unknown): Product | null {
       }
       sizes.push({ label, measurements });
     }
-  const images = Array.from({ length: Math.min(6, total) }, (_, i) =>
-    cover.replace(/1\.webp$/, `${i + 1}.webp`),
+  // Only the first six images rotate on hover. Keep the rest for the detail view.
+  const frames = Array.from({ length: Math.min(wbFrameLimit, total) }, (_, i) =>
+    wbPhoto(id, i + 1)!,
   );
   return {
     id:
@@ -76,7 +78,9 @@ export function parseWb(id: string, data: unknown): Product | null {
         .digest("hex")
         .slice(0, 32),
     sourceId: id,
-    images,
+    images: frames.slice(0, 6),
+    gallery: frames.length > 6 ? frames.slice(6) : undefined,
+    sellerDescription: text(card.description, 12000) || undefined,
     category,
     title,
     price: null,
