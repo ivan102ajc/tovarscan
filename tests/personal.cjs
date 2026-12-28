@@ -201,3 +201,64 @@ test("Даже после успешного поиска повторно пр�
   );
   assert.equal(log.filter((v) => v.name === "search_products").length, 1);
 });
+
+test("Фото: только найденный товар в своей сессии, контроль бесплатного лимита, повтор без расходов", async (t) => {
+  const fixture = require("./mcp-fixture.cjs"),
+    log = [],
+    account = { active: true, plan: "free", requests_left: 30 };
+  t.mock.method(globalThis, "fetch", fixture.handler(log, account));
+  const { GET } = require("../app/api/priceapi/route.ts");
+  const session = async () => {
+    const cookie = await grant();
+    const { sid } = await (
+      await GET(new Request(root, { headers: { cookie } }))
+    ).json();
+    return { sid, cookie };
+  };
+  const a = await session(),
+    b = await session();
+  const data = await send(a.sid, a.cookie, "Ozon", "проверка фото");
+  assert.ok(data.items.length >= 2);
+  const [one, two] = data.items;
+  assert.equal(one.images.length, 0);
+  const photo = (ticket, s = a) =>
+    require("../app/api/search/route.ts")
+      .POST(
+        new Request(host + "/api/search", {
+          method: "POST",
+          headers: {
+            origin: host,
+            cookie: s.cookie,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ session: s.sid, photo: ticket }),
+        }),
+      )
+      .then((r) => r.json());
+  const ticket = data.tickets?.[one.id];
+  assert.ok(ticket, "Нет разрешения на фото из выдачи");
+  for (const v of [
+    await photo(ticket, b),
+    await photo(ticket + "a"),
+    await photo(one.productUrl),
+  ])
+    assert.notEqual(v.state, "ok");
+  assert.equal(
+    log.some((v) => v.name === "get_details"),
+    false,
+  );
+  const read = await photo(ticket);
+  assert.equal(read.state, "ok");
+  assert.equal(read.cost, 1);
+  assert.equal(read.photo.id, one.id);
+  assert.deepEqual(read.photo.images, [
+    require("../data/sources.json")[fixture.oz[0].id].photos[0],
+  ]);
+  assert.equal((await photo(ticket)).cost, 0);
+  account.plan = "business";
+  assert.equal((await photo(data.tickets[two.id])).state, "plan");
+  account.plan = "free";
+  account.requests_left = 0;
+  assert.equal((await photo(data.tickets[two.id])).state, "limit");
+  assert.equal(log.filter((v) => v.name === "get_details").length, 1);
+});

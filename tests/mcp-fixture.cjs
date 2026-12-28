@@ -1,6 +1,14 @@
 // Offline test transport, never imported by the application.
 const assert = require("node:assert/strict");
 const example = require("./fixtures/search.json");
+// These tests replay the existing Ozon source records, using a tracking
+// parameter to exercise URL normalization separately from archive matching.
+const oz = require("../lib/snapshot.json").filter(
+  (p) => p.marketplace === "Ozon",
+);
+const original = require("../data/sources.json");
+const src = (p) => p.productUrl + "?utm_source=local-test";
+exports.oz = oz;
 exports.handler =
   (log, account = { active: true, plan: "trial", requests_left: 100 }) =>
   async (target, opts) => {
@@ -40,7 +48,38 @@ exports.handler =
       return reply({
         content: [{ type: "text", text: JSON.stringify(account) }],
       });
+    if (method === "tools/call" && params.name === "get_details") {
+      const p = oz.find((v) => src(v) === params.arguments.url);
+      assert.ok(p);
+      return reply({
+        content: [],
+        structuredContent: {
+          url: p.productUrl,
+          seller: p.seller,
+          details: { image: original[p.id].photos[0] },
+          cost: 1,
+        },
+      });
+    }
     if (method === "tools/call" && params.name === "search_products") {
+      if (
+        params.arguments.site === "ozon.ru" &&
+        params.arguments.query === "проверка фото"
+      )
+        return reply({
+          content: [],
+          structuredContent: {
+            ...example,
+            site: "ozon.ru",
+            query: params.arguments.query,
+            items: oz.map((p) => ({
+              url: src(p),
+              seller: p.seller,
+              title: p.title,
+            })),
+            cost: 1,
+          },
+        });
       if (params.arguments.site === "ozon.ru")
         return new Response(null, { status: 503 });
       assert.equal(params.arguments.query, example.query);

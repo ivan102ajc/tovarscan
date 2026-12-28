@@ -66,7 +66,8 @@ function local(r, context) {
 }
 for (const type of [chromium, webkit]) {
   const b = await type.launch();
-  const requests = [],
+  const pictures = [],
+    requests = [],
     errors = [];
   try {
     const context = await b.newContext({
@@ -78,6 +79,16 @@ for (const type of [chromium, webkit]) {
     await context.route("**/*", async (route) => {
       const r = route.request(),
         u = new URL(r.url());
+      if (
+        u.hostname === "basket-52.wbbasket.ru" &&
+        u.pathname.includes("/1859943327/images/")
+      ) {
+        pictures.push(r.url());
+        if (u.pathname.includes("/c516x688/")) return route.abort();
+        return route.continue();
+      }
+      if (u.hostname === "ir-20.ozone.ru" && r.resourceType() === "image")
+        return route.continue();
       if (u.origin === host) {
         if (u.pathname === "/api/search") requests.push(r.postDataJSON());
         return route.fulfill(await local(r, context));
@@ -145,6 +156,25 @@ for (const type of [chromium, webkit]) {
         () => document.documentElement.scrollWidth <= innerWidth + 1,
       ),
     );
+    const verifyPhoto = async (locator) => {
+      await locator.waitFor();
+      await p.waitForFunction(() =>
+        Array.from(document.querySelectorAll(".product-image-wrap img")).some(
+          (i) => i.complete && i.naturalWidth > 0,
+        ),
+      );
+      assert.ok(
+        await locator.evaluate(async (i) => {
+          await i.decode();
+          return i.naturalWidth > 0;
+        }),
+      );
+    };
+    await verifyPhoto(l(".product-image-wrap img").first());
+    assert.ok(
+      pictures.some((v) => v.includes("/big/1.webp")),
+      "Нет перехода к исходному размеру WB",
+    );
     await p.reload();
     await button("Искать на площадках").waitFor();
     assert.equal(requests.length, 2);
@@ -153,6 +183,54 @@ for (const type of [chromium, webkit]) {
     await l("[data-offer]").first().waitFor();
     assert.equal(requests.length, 3);
     assert.equal(requests.at(-1).marketplace, "Wildberries");
+    await p.goto(
+      host +
+        "/catalog?" +
+        new URLSearchParams({ q: "проверка фото", sources: "Ozon" }),
+    );
+    await button("Искать на площадках").click();
+    const firstPhoto = l("[data-offer]")
+      .first()
+      .locator(".product-image-wrap img");
+    await verifyPhoto(firstPhoto);
+    assert.match(await firstPhoto.getAttribute("src"), /8380557356.jpg$/);
+    await l("[data-offer]").last().scrollIntoViewIfNeeded();
+    await p.waitForLoadState("networkidle");
+    const photos = requests.filter((r) => r.photo);
+    assert.ok(photos.length > 0 && photos.length <= 6);
+    assert.equal(new Set(photos.map((r) => r.photo)).size, photos.length);
+    assert.ok(
+      photos.every((r) => Object.keys(r).sort().join() === "photo,session"),
+    );
+    assert.ok(
+      !JSON.stringify(
+        await p.evaluate(() => Object.values(localStorage)),
+      ).includes(photos[0].photo),
+    );
+    await l("[data-offer]").first().locator(".favorite-button").click();
+    await p.goto(host + "/favorites");
+    await verifyPhoto(firstPhoto);
+    await p.goto(
+      host +
+        "/catalog?" +
+        new URLSearchParams({ q: "проверка фото", sources: "Ozon" }),
+    );
+    await button("Искать на площадках").waitFor();
+    assert.equal(requests.filter((r) => !r.photo).length, 4);
+    const option = p.getByRole("checkbox", { name: /Если фото нет/ });
+    await option.uncheck();
+    await p.reload();
+    await button("Искать на площадках").waitFor();
+    assert.equal(
+      await option.isChecked(),
+      false,
+      "Отказ от запросов фото не должен сбрасываться при обновлении вкладки",
+    );
+    await button("Искать на площадках").click();
+    await verifyPhoto(firstPhoto);
+    await p.waitForLoadState("networkidle");
+    assert.equal(requests.filter((r) => r.photo).length, photos.length);
+    const before = requests.length;
     await button("Выйти из PriceAPI").click();
     await p.waitForURL(/connection=off/);
     await button("Войти через PriceAPI").waitFor();
@@ -160,11 +238,11 @@ for (const type of [chromium, webkit]) {
       !(await context.cookies(host)).some((c) => c.name.includes("ts-session")),
     );
     assert.equal(await l("[data-offer]").count(), 0);
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, before);
     assert.deepEqual(errors, []);
     console.log(
       type.name(),
-      "✓ изолированная проверка: авторизация, 2 площадки, отказ одной, перезагрузка без запроса, один источник и выход",
+      "✓ изолированная проверка: авторизация, 2 площадки, отказ одной, перезагрузка без запроса, один источник, запасной размер WB, автоматическое фото Ozon, избранное и выход",
     );
   } finally {
     await b.close();

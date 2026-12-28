@@ -37,6 +37,23 @@ for (const type of [chromium, webkit]) {
     const id = await l("[data-offer]").getAttribute("data-offer");
     assert.ok(id.startsWith("online-"));
     assert.match(await l(".stars").innerText(), /182 оценки или отзыва/);
+    const first = l(".product-image-wrap img").first();
+    const decoded = async (target) => {
+      await target.waitFor();
+      assert.ok(
+        await target.evaluate(async (el) => {
+          await el.decode();
+          return el.complete && el.naturalWidth > 0 && el.naturalHeight > 0;
+        }),
+      );
+    };
+    await decoded(first);
+    assert.equal(await first.getAttribute("loading"), "eager");
+    assert.equal(await first.getAttribute("fetchpriority"), "high");
+    assert.match(
+      await first.getAttribute("src"),
+      /\/1859943327\/images\/c516x688\/1.webp$/,
+    );
     await l(".favorite-button").click();
     await l(".compare-button").click();
     await l(".product-title").click();
@@ -44,17 +61,18 @@ for (const type of [chromium, webkit]) {
     await p.reload();
     await l(".detail-content h1").waitFor();
     assert.equal(await l(".detail-content h1").innerText(), row.title);
+    await decoded(l(".main-img img"));
     await p.getByRole("button", { name: "Следить за ценой" }).click();
     await p.goto("/settings");
-    await l(".price-rule").waitFor();
+    await decoded(l(".price-rule img"));
     await p.goto("/compare");
-    await l(".compare-product").waitFor();
+    await decoded(l(".compare-product img"));
     assert.ok((await l("table").innerText()).includes(row.title));
     await p.goto("/favorites");
     await p.reload();
     await l("[data-offer]").waitFor();
     assert.equal(await l("[data-offer]").getAttribute("data-offer"), id);
-    assert.ok((await l("main").innerText()).includes("Фото на площадке"));
+    await decoded(first);
     assert.ok(
       await p.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth + 1,
@@ -63,7 +81,7 @@ for (const type of [chromium, webkit]) {
     assert.deepEqual(errors, []);
     console.log(
       type.name(),
-      "✓ только локальный пример PriceAPI: 1 ответ, 1 сбой, товар, обновление, избранное, сравнение и порог цены",
+      "✓ только локальный пример PriceAPI: 1 ответ, 1 сбой; фото с CDN до клика, после обновления, в избранном, сравнении и пороге цены",
     );
   } finally {
     await b.close();

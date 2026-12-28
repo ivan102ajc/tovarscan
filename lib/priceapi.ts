@@ -1,3 +1,6 @@
+import sources from "../data/sources.json";
+import { offers } from "./offers";
+import { wbPhoto } from "./wb-photos";
 import { createHash } from "node:crypto";
 import type { Marketplace, Product } from "./types";
 import { siteFor, productNumber, isPhoto } from "./market-links";
@@ -13,6 +16,8 @@ export type SourcePage = {
     | "auth"
     | "plan";
   cost?: number;
+  tickets?: Record<string, string>;
+  photo?: { id: string; images: string[] };
   items: Product[];
   more: boolean;
 };
@@ -27,6 +32,42 @@ const text = (v: unknown, max = 240) =>
   typeof v === "string" ? v.trim().slice(0, max) : "";
 const positive = (v: unknown) =>
   typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
+const originals: Record<string, { photos: string[] }> = sources;
+const archivedPhotos = new Map(
+  offers.map((p) => [
+    JSON.stringify([p.marketplace, p.productUrl, p.seller]),
+    originals[p.id]?.photos,
+  ]),
+);
+function photos(m: Marketplace, id: string, row: Record<string, unknown>) {
+  const result = new Set<string>();
+  for (const entry of [row, row.details]) {
+    if (!object(entry)) continue;
+    for (const field of [
+      entry.image,
+      entry.image_url,
+      entry.imageUrl,
+      entry.picture,
+      entry.photo,
+      entry.photo_url,
+      entry.thumbnail,
+      entry.thumbnail_url,
+      entry.images,
+      entry.image_urls,
+      entry.photos,
+      entry.pictures,
+    ]) {
+      for (const value of Array.isArray(field) ? field.slice(0, 12) : [field]) {
+        const path = object(value) ? (value.url ?? value.src) : value;
+        if (typeof path !== "string") continue;
+        const url = path.startsWith("//") ? "https:" + path : path;
+        if (isPhoto(m, id, url)) result.add(url);
+        if (result.size === 6) return [...result];
+      }
+    }
+  }
+  return [...result];
+}
 function asOffer(
   m: Marketplace,
   row: unknown,
@@ -38,14 +79,18 @@ function asOffer(
   if (!sourceId || !title) return;
   const seller = text(row.seller),
     brand = text(row.brand);
-  // The search endpoint carries no category or photo. Do not copy from similar items.
+  const identity = JSON.stringify([m, row.url, seller]);
+  let images = photos(m, sourceId, row);
+  if (!images.length) {
+    const cover = m === "Wildberries" ? wbPhoto(sourceId) : undefined;
+    images = cover
+      ? [cover]
+      : photos(m, sourceId, { images: archivedPhotos.get(identity) });
+  }
   const price = row.currency === "RUB" ? positive(row.price) : null,
     old = positive(row.old_price);
   const oldPrice = price && old && old > price ? old : null;
-  const key = createHash("sha256")
-    .update(JSON.stringify([m, row.url, seller]))
-    .digest("hex")
-    .slice(0, 32);
+  const key = createHash("sha256").update(identity).digest("hex").slice(0, 32);
   const rating = positive(row.rating);
   return {
     id: `online-${key}`,
@@ -71,7 +116,7 @@ function asOffer(
     seller,
     category: "",
     keywords: brand,
-    images: [],
+    images,
     characteristics: brand ? { Бренд: brand } : {},
     description: brand || `Артикул ${sourceId}`,
     inStock:
@@ -119,6 +164,32 @@ export function parsePage(
     (typeof data.total !== "number" || data.total > data.items.length * page);
   return { state: skipped ? "partial" : "ok", items, more };
 }
+// PriceAPI strips tracking and sorts parameters; never drop seller/variant parameters.
+function normalized(value: string) {
+  const u = new URL(value);
+  u.hash = "";
+  for (const k of Array.from(u.searchParams.keys()))
+    if (/^(utm_.*|gclid|yclid|fbclid)$/i.test(k)) u.searchParams.delete(k);
+  u.searchParams.sort();
+  return u.href;
+}
+export function detailPhotos(
+  p: Pick<Product, "marketplace" | "productUrl" | "seller">,
+  data: unknown,
+) {
+  const id = productNumber(p.marketplace, p.productUrl);
+  if (
+    !id ||
+    !object(data) ||
+    typeof data.url !== "string" ||
+    productNumber(p.marketplace, data.url) !== id ||
+    normalized(data.url) !== normalized(p.productUrl) ||
+    !object(data.details) ||
+    (p.seller && text(data.seller) !== p.seller)
+  )
+    return [];
+  return photos(p.marketplace, id, data.details);
+}
 function enrich(p: Product, data: unknown) {
   if (
     !object(data) ||
@@ -129,10 +200,8 @@ function enrich(p: Product, data: unknown) {
     return;
   if (p.seller && text(data.seller) !== p.seller) return;
   const d = data.details;
-  const images = [d.image, ...(Array.isArray(d.images) ? d.images : [])].filter(
-    (v): v is string => isPhoto(p.marketplace, p.sourceId!, v),
-  );
-  p.images = Array.from(new Set(images)).slice(0, 6);
+  const images = detailPhotos(p, data);
+  if (images.length) p.images = images;
   if (Array.isArray(d.categories)) p.category = text(d.categories.at(-1), 100);
   if (p.category) p.characteristics.Категория = p.category;
   if (text(d.brand)) p.characteristics.Бренд ||= text(d.brand);

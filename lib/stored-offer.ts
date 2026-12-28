@@ -1,3 +1,4 @@
+import { wbPhoto } from "./wb-photos";
 import { isPhoto, markets, productNumber } from "./market-links";
 import type { Product } from "./types";
 
@@ -61,6 +62,10 @@ export function decodeOnline(raw: string): Product | null {
       )
     )
       return null;
+    if (!p.images.length && p.marketplace === "Wildberries") {
+      const cover = wbPhoto(p.sourceId);
+      if (cover) p.images = [cover];
+    }
     return p;
   } catch {
     return null;

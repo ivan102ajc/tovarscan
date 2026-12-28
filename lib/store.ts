@@ -81,6 +81,20 @@ function unpack(raw: string) {
     .map(decodeOnline)
     .filter((p): p is Product => p !== null);
 }
+// Only restore media for the very same seller and URL, including SKU options.
+export function withSavedImages(items: Product[]) {
+  const saved = new Map(unpack(read("online")).map((p) => [p.id, p]));
+  return items.map((p) => {
+    const old = saved.get(p.id);
+    return !p.images.length &&
+      old?.images.length &&
+      old.productUrl === p.productUrl &&
+      old.marketplace === p.marketplace &&
+      old.seller === p.seller
+      ? { ...p, images: old.images }
+      : p;
+  });
+}
 // Keep pinned offers, plus recently opened cards. Never evict a pinned record to add a recent view.
 export function keepOffers(items: Product[]) {
   if (!items.length) return;

@@ -4,7 +4,7 @@ import { ArrowUpRight, Search } from "lucide-react";
 import type { Marketplace, Product } from "@/lib/types";
 import type { SourcePage } from "@/lib/priceapi";
 import { marketplaceSearch, markets } from "@/lib/market-links";
-import { refreshPinned } from "@/lib/store";
+import { refreshPinned, withSavedImages } from "@/lib/store";
 import { ConnectionActions, useAccess } from "./personal-access";
 import { remoteQuery } from "@/lib/search";
 
@@ -27,11 +27,13 @@ export function useMarketplaceSearch(
   const personal = !!access.sid && armed === access.sid;
   const active = (enabled || personal) && !!q;
   const [results, update] = useState<Sources>({});
+  const [tickets, setTickets] = useState<Record<string, string>>({});
   const running = useRef(new Map<Marketplace, AbortController>());
   useEffect(() => {
     arm("");
     update({});
     account(0);
+    setTickets({});
     return () => {
       for (const r of running.current.values()) r.abort();
       running.current.clear();
@@ -71,7 +73,12 @@ export function useMarketplaceSearch(
     if (abort.signal.aborted) return;
     running.current.delete(m);
     if (response.cost) account((old) => old + response.cost!);
-    if (response.items.length) refreshPinned(response.items);
+    if (personal && response.tickets)
+      setTickets((prev) => ({ ...prev, ...response.tickets }));
+    if (response.items.length) {
+      response.items = withSavedImages(response.items);
+      refreshPinned(response.items);
+    }
     const next = new Map([...items, ...response.items].map((p) => [p.id, p]));
     update((old) => ({
       ...old,
@@ -110,6 +117,8 @@ export function useMarketplaceSearch(
     : local;
   return {
     offers,
+    tickets,
+    photoSession: personal ? access.sid : "",
     spent,
     canStart: !active && !!q,
     start: () => arm(access.sid),
@@ -133,12 +142,14 @@ export function useMarketplaceSearch(
 }
 export function SourceLinks({
   connection,
+  photos,
   raw,
   selected,
   empty,
   search,
 }: {
   connection: string;
+  photos: ReturnType<typeof import("./use-result-photos").useResultPhotos>;
   raw: string;
   selected: Marketplace[];
   empty: boolean;
@@ -181,8 +192,24 @@ export function SourceLinks({
           {search.pending && (
             <p>Площадка ещё готовит ответ. Повторите поиск позже.</p>
           )}
-          {search.spent > 0 && (
-            <p>Использовано единиц лимита: {search.spent}</p>
+          {search.spent + photos.spent > 0 && (
+            <p>
+              Использовано единиц лимита: {search.spent + photos.spent}
+              {photos.spent > 0 && `, из них на фото: ${photos.spent}`}
+            </p>
+          )}
+          {photos.stopped && (
+            <p>
+              Загрузка дополнительных фото остановлена. Проверьте вход и
+              бесплатный лимит.
+            </p>
+          )}
+          {photos.more && (
+            <p>
+              <button type="button" onClick={photos.extend}>
+                Загрузить ещё до 6 фото из бесплатного лимита
+              </button>
+            </p>
           )}
           {failed.length > 0 && (
             <p>
@@ -204,6 +231,8 @@ export function SourceLinks({
         q={raw}
         selected={selected}
         connection={connection}
+        photosEnabled={photos.enabled}
+        togglePhotos={photos.toggle}
         start={search.start}
         canStart={search.canStart}
         expired={search.expired}

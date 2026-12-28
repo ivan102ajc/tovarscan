@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EncryptJWT, jwtDecrypt, type JWTPayload } from "jose";
 import * as oauth from "oauth4webapi";
-import { markets } from "./market-links";
+import { markets, productNumber } from "./market-links";
+import type { Product } from "./types";
 
 // Public OAuth client: exactly one registered callback. Never take the issuer,
 // resource or callback from request headers, query params or discovery redirects.
@@ -30,15 +31,17 @@ function cookie(name: string, value: string, ttl: number) {
   if (value.length > 3700) throw Error("Session too large");
   return `${name}=${value}; Path=/; Max-Age=${ttl}; HttpOnly; Secure; SameSite=${name === loginCookie ? "Lax" : "Strict"}`;
 }
-async function seal(name: string, fields: JWTPayload, ttl: number) {
-  const v = await new EncryptJWT(fields)
+async function encrypt(name: string, fields: JWTPayload, ttl: number) {
+  return new EncryptJWT(fields)
     .setProtectedHeader({ alg: "dir", enc: "A256GCM" })
     .setIssuedAt()
     .setIssuer(site)
     .setAudience(name)
     .setExpirationTime(Math.floor(Date.now() / 1000) + ttl)
     .encrypt(sessionKey());
-  return cookie(name, v, ttl);
+}
+async function seal(name: string, fields: JWTPayload, ttl: number) {
+  return cookie(name, await encrypt(name, fields, ttl), ttl);
 }
 async function open(r: Request, name: string) {
   if (!onSite(r)) return;
@@ -47,22 +50,57 @@ async function open(r: Request, name: string) {
     .map((s) => s.trim())
     .filter((s) => s.startsWith(name + "="));
   if (values.length !== 1 || values[0].length > 3800) return;
+  return decrypt(name, values[0].slice(name.length + 1));
+}
+async function decrypt(name: string, value: string) {
   try {
-    const { payload } = await jwtDecrypt(
-      values[0].slice(name.length + 1),
-      sessionKey(),
-      {
-        issuer: site,
-        audience: name,
-        keyManagementAlgorithms: ["dir"],
-        contentEncryptionAlgorithms: ["A256GCM"],
-        requiredClaims: ["exp", "iat"],
-      },
-    );
+    const { payload } = await jwtDecrypt(value, sessionKey(), {
+      issuer: site,
+      audience: name,
+      keyManagementAlgorithms: ["dir"],
+      contentEncryptionAlgorithms: ["A256GCM"],
+      requiredClaims: ["exp", "iat"],
+    });
     return payload;
   } catch {
     return;
   }
+}
+// Only an actual response from this session can authorize a details lookup.
+// The browser never supplies a destination, API key or arbitrary tool arguments.
+export type PhotoTarget = Pick<
+  Product,
+  "id" | "marketplace" | "productUrl" | "seller"
+>;
+const photoAudience = "tovarscan-photo";
+export function photoTicket(
+  sid: string,
+  { id, marketplace, productUrl, seller }: PhotoTarget,
+) {
+  return encrypt(
+    photoAudience,
+    { sid, id, marketplace, productUrl, seller },
+    1800,
+  );
+}
+export async function readTicket(
+  sid: string,
+  value: unknown,
+): Promise<PhotoTarget | undefined> {
+  if (typeof value !== "string" || value.length > 7800) return;
+  const data = await decrypt(photoAudience, value);
+  if (!data || data.sid !== sid) return;
+  const { id, productUrl, seller } = data;
+  const marketplace = markets.find((m) => m === data.marketplace);
+  if (
+    !marketplace ||
+    typeof id !== "string" ||
+    typeof productUrl !== "string" ||
+    !productNumber(marketplace, productUrl) ||
+    typeof seller !== "string"
+  )
+    return;
+  return { id, marketplace, productUrl, seller };
 }
 export async function personalSession(r: Request) {
   const s = await open(r, sessionCookie);

@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { OfferImage } from "./offer-image";
 import Link from "next/link";
 import {
   ArrowUpRight,
@@ -92,12 +93,19 @@ export function Stars({ p }: { p: Product }) {
     </div>
   );
 }
-export function ProductCard({ product: p }: { product: Product }) {
+export function ProductCard({
+  product: p,
+  priority = false,
+  photoPending = false,
+}: {
+  product: Product;
+  priority?: boolean;
+  photoPending?: boolean;
+}) {
   const path = productPath(p);
   const saveCard = () => {
     if (p.online) keepOffers([p]);
   };
-  const [unavailable, fail] = useState(false);
   const [frame, setFrame] = useState(0);
   const label =
     p.marketplace === "AliExpress Россия" ? "AliExpress" : p.marketplace;
@@ -137,26 +145,31 @@ export function ProductCard({ product: p }: { product: Product }) {
             }
           }}
         >
-          {!p.images.length || unavailable ? (
-            <span className="missing-photo market-image">
-              Фото на площадке <ArrowUpRight size={16} />
-            </span>
-          ) : (
-            <img
-              referrerPolicy="no-referrer"
-              onError={() => fail(true)}
-              loading="lazy"
-              src={p.images[frame] || p.images[0]}
-              alt={p.title}
-              className={
-                p.isSnapshot
-                  ? "market-image"
-                  : /^\/p\/\d/.test(p.images[0])
-                    ? "cutout"
-                    : "scene"
-              }
-            />
-          )}
+          <OfferImage
+            p={p}
+            frame={frame}
+            priority={priority}
+            alt={p.title}
+            className={
+              p.isSnapshot
+                ? "market-image"
+                : /^\/p\/\d/.test(p.images[0])
+                  ? "cutout"
+                  : "scene"
+            }
+          >
+            {photoPending ? (
+              <span
+                className="market-image photo-loading"
+                aria-label="Загружаем фото"
+                role="img"
+              />
+            ) : (
+              <span className="missing-photo market-image">
+                Фото на площадке <ArrowUpRight size={16} />
+              </span>
+            )}
+          </OfferImage>
         </Link>
         {p.images.length > 1 && (
           <div className="photo-bars" aria-hidden>
@@ -216,15 +229,22 @@ export function ProductCard({ product: p }: { product: Product }) {
 }
 export function Cards({
   list,
+  pendingPhotos,
   rows = false,
 }: {
   list: Product[];
   rows?: boolean;
+  pendingPhotos?: Set<string>;
 }) {
   return (
     <div className={`product-grid ${rows ? "list-view" : ""}`}>
-      {list.map((p) => (
-        <ProductCard key={p.id} product={p} />
+      {list.map((p, i) => (
+        <ProductCard
+          key={p.id}
+          product={p}
+          priority={i < (rows ? 3 : 6)}
+          photoPending={pendingPhotos?.has(p.id)}
+        />
       ))}
     </div>
   );

@@ -104,6 +104,8 @@ export function ConnectionActions({
   selected,
   connection,
   start,
+  photosEnabled,
+  togglePhotos,
   canStart,
   expired,
 }: {
@@ -111,6 +113,8 @@ export function ConnectionActions({
   selected: Marketplace[];
   connection: string;
   start: () => void;
+  photosEnabled: boolean;
+  togglePhotos: (enabled: boolean) => void;
   canStart: boolean;
   expired: boolean;
 }) {
@@ -201,6 +205,17 @@ export function ConnectionActions({
             onChange={(e) => setAuto(e.target.checked)}
           />
           Искать сразу при отправке запроса в этой вкладке
+        </label>
+      )}
+      {connected && (
+        <label className="access-check">
+          <input
+            type="checkbox"
+            checked={photosEnabled}
+            onChange={(e) => togglePhotos(e.target.checked)}
+          />
+          Если фото нет в выдаче, загрузить его с площадки (до 6 единиц
+          бесплатного лимита на поиск)
         </label>
       )}
       <p className="access-copy">

@@ -1,4 +1,5 @@
 "use client";
+import { OfferImage } from "@/components/offer-image";
 import Link from "next/link";
 import { useList, usePrice, flip, useProducts } from "@/lib/store";
 import { formatPrice, productPath } from "@/lib/mock-data";
@@ -9,11 +10,9 @@ function PriceRule({ p, paused }: { p: Product; paused: boolean }) {
     !paused && p.inStock && p.price !== null && Number(current) >= p.price;
   return (
     <div className="price-rule">
-      {p.images[0] ? (
-        <img src={p.images[0]} referrerPolicy="no-referrer" alt="" />
-      ) : (
+      <OfferImage p={p}>
         <span className="no-thumb">Без фото</span>
-      )}
+      </OfferImage>
       <div>
         <Link href={productPath(p)}>{p.title}</Link>
         <p>

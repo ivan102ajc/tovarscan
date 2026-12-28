@@ -33,7 +33,9 @@ test("PriceAPI: карточка из примера документации, �
   assert.equal(p.updatedAt, example.checked_at);
   assert.equal(p.reviewsCount, null);
   assert.equal(p.feedbackCount, row.reviews);
-  assert.deepEqual(p.images, []);
+  assert.deepEqual(p.images, [
+    "https://basket-52.wbbasket.ru/vol18599/part1859943/1859943327/images/big/1.webp",
+  ]);
   assert.ok(!offers.some((o) => o.id === p.id));
   assert.ok(p.online);
   assert.equal(p.productUrl, row.url);
@@ -176,7 +178,7 @@ test("Фотографии и характеристики только с то�
     }).search("Wildberries", example.query, 1);
   const basic = await make(notes, config);
   assert.equal(requests.length, 1);
-  assert.deepEqual(basic.items[0].images, []);
+  assert.deepEqual(basic.items[0].images, [notes.details.image]);
   config.PRICEAPI_DETAILS_PER_PAGE = "1";
   const found = await make(notes, config);
   assert.equal(requests.length, 3);
@@ -197,7 +199,8 @@ test("Фотографии и характеристики только с то�
     },
   ]) {
     const result = await make(bad, config);
-    assert.deepEqual(result.items[0].images, []);
+    assert.deepEqual(result.items[0].images, [notes.details.image]);
+    assert.equal(result.items[0].category, "");
   }
 });
 test("Маршрут открыт только для поиска по поддерживаемой площадке, без ключа не делает платных запросов", async () => {
@@ -276,4 +279,105 @@ test("Хранилище не заменяет сохранённые карто
   ])
     assert.equal(decodeOnline(JSON.stringify({ ...p, ...bad })), null);
   assert.equal(decodeOnline("incorrect JSON"), null);
+});
+
+test("Сразу видна фотография своего артикула WB без запроса подробностей", () => {
+  const { parsePage } = require("../lib/priceapi.ts");
+  const sources = require("../data/sources.json");
+  const wb = offers.filter((p) => p.marketplace === "Wildberries");
+  const result = parsePage("Wildberries", example.query, 1, {
+    ...example,
+    items: wb.map((p) => ({ url: p.productUrl, title: p.title })),
+  });
+  assert.equal(result.items.length, wb.length);
+  wb.forEach((p, i) =>
+    assert.equal(
+      result.items[i].images[0],
+      sources[p.id].photos[0],
+      p.sourceId,
+    ),
+  );
+});
+
+test("Снимки из ответа площадки и точного совпадения сохраняются, чужие продавцы, варианты и домены — нет", () => {
+  const { parsePage } = require("../lib/priceapi.ts");
+  const { siteFor } = require("../lib/market-links.ts");
+  const sources = require("../data/sources.json");
+  for (const m of marketplaces) {
+    const p = offers.find((v) => v.marketplace === m),
+      [image] = sources[p.id].photos;
+    const row = { url: p.productUrl, title: p.title, seller: p.seller };
+    const load = (extra = {}) =>
+      parsePage(m, example.query, 1, {
+        ...example,
+        site: siteFor(m),
+        items: [{ ...row, ...extra }],
+      }).items[0].images;
+    const other = { seller: "Другой магазин" };
+    assert.equal(load()[0], image, m);
+    if (m === "Wildberries") {
+      assert.deepEqual(load({ image: notes.details.image }), [image]);
+      continue;
+    }
+    assert.deepEqual(load(other), []);
+    assert.deepEqual(
+      load({
+        url:
+          p.productUrl + (p.productUrl.includes("?") ? "&" : "?") + "sku_id=10",
+      }),
+      [],
+    );
+    for (const payload of [
+      { image },
+      { details: { images: [image] } },
+      { image_url: image.slice(6) },
+      { pictures: [{ url: image }] },
+      { thumbnail: image },
+    ])
+      assert.deepEqual(load({ ...other, ...payload }), [image], m);
+    assert.deepEqual(
+      load({
+        ...other,
+        images: [
+          "data:abc",
+          "https://invalid.example/photo.png",
+          notes.details.image,
+          "https://x:***@ir.ozone.ru/page",
+        ],
+      }),
+      [],
+    );
+    assert.deepEqual(load({ ...other, images: [image, image] }), [image]);
+  }
+});
+
+test("Сохранённые раньше результаты WB получают обложку своего артикула без нового поиска", () => {
+  const { decodeOnline } = require("../lib/stored-offer.ts");
+  const { parsePage } = require("../lib/priceapi.ts");
+  const [p] = parsePage("Wildberries", example.query, 1, example).items;
+  assert.deepEqual(
+    decodeOnline(JSON.stringify({ ...p, images: [] })).images,
+    p.images,
+  );
+});
+
+test("Снимок из подробностей привязан к исходному продавцу и варианту", () => {
+  const { detailPhotos } = require("../lib/priceapi.ts");
+  const p = offers.find(
+    (v) =>
+      v.marketplace === "Яндекс Маркет" &&
+      v.seller &&
+      v.productUrl.includes("do-waremd5"),
+  );
+  const image = require("../data/sources.json")[p.id].photos[0];
+  const d = { url: p.productUrl, seller: p.seller, details: { image } };
+  assert.deepEqual(detailPhotos(p, d), [image]);
+  for (const change of [
+    { seller: "Ещё магазин" },
+    { seller: null },
+    { url: p.productUrl + "&sku_id=200" },
+    { url: p.productUrl.split("?")[0] },
+    { details: { image: "https://example.net/not-your-photo" } },
+  ])
+    assert.deepEqual(detailPhotos(p, { ...d, ...change }), []);
 });

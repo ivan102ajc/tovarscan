@@ -1,7 +1,12 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { resource } from "./personal";
-import { parsePage, emptyPage, type SourcePage } from "./priceapi";
+import { resource, photoTicket, type PhotoTarget } from "./personal";
+import {
+  parsePage,
+  emptyPage,
+  detailPhotos,
+  type SourcePage,
+} from "./priceapi";
 import { siteFor } from "./market-links";
 import type { Marketplace } from "./types";
 
@@ -35,12 +40,9 @@ function errorState(value: unknown): SourcePage["state"] {
     return "pending";
   return "error";
 }
-async function request(
-  session: Session,
-  m: Marketplace,
-  query: string,
-  page: number,
-): Promise<SourcePage> {
+type Job =
+  { marketplace: Marketplace; query: string; page: number } | PhotoTarget;
+async function request(session: Session, job: Job): Promise<SourcePage> {
   const client = new Client({ name: "tovarscan", version: "1.0.0" });
   const deadline = AbortSignal.timeout(21000);
   const transport = new StreamableHTTPClientTransport(new URL(resource), {
@@ -76,7 +78,7 @@ async function request(
     },
   });
   async function call(
-    name: "get_account" | "search_products",
+    name: "get_account" | "search_products" | "get_details",
     args: Record<string, unknown>,
   ) {
     const value = await client.callTool({ name, arguments: args }, undefined, {
@@ -113,13 +115,33 @@ async function request(
     // A fresh quota check before every uncached call, including pagination and retries.
     const state = await check();
     if (state !== "ok") return emptyPage(state);
-    const data = await call("search_products", {
-      site: siteFor(m),
-      query,
-      page,
-    });
-    if (!Array.isArray(data.items)) return emptyPage(errorState(data));
-    const result = parsePage(m, query, page, data);
+    const m = job.marketplace;
+    const data =
+      "productUrl" in job
+        ? await call("get_details", { url: job.productUrl })
+        : await call("search_products", {
+            site: siteFor(m),
+            query: job.query,
+            page: job.page,
+          });
+    let result: SourcePage;
+    if ("productUrl" in job) {
+      if (!("details" in data)) return emptyPage(errorState(data));
+      result = {
+        ...emptyPage("ok"),
+        photo: { id: job.id, images: detailPhotos(job, data) },
+      };
+    } else {
+      if (!Array.isArray(data.items)) return emptyPage(errorState(data));
+      result = parsePage(m, job.query, job.page, data);
+      const missing = result.items.filter((p) => !p.images.length);
+      if (missing.length)
+        result.tickets = Object.fromEntries(
+          await Promise.all(
+            missing.map(async (p) => [p.id, await photoTicket(session.sid, p)]),
+          ),
+        );
+    }
     if (
       typeof data.cost === "number" &&
       Number.isSafeInteger(data.cost) &&
@@ -139,7 +161,13 @@ export async function searchPersonal(
   query: string,
   page: number,
 ): Promise<SourcePage> {
-  const id = JSON.stringify([session.sid, m, query, page]);
+  return cached(session, { marketplace: m, query, page });
+}
+export function loadPhoto(session: Session, target: PhotoTarget) {
+  return cached(session, target);
+}
+async function cached(session: Session, job: Job) {
+  const id = JSON.stringify([session.sid, job]);
   const now = Date.now();
   for (const [k, v] of pages) if (v.until <= now) pages.delete(k);
   const prior = pages.get(id);
@@ -149,12 +177,12 @@ export async function searchPersonal(
   while (starts.length && starts[0] <= now - 60000) starts.shift();
   if (starts.length >= 60 || pending.size >= 20) return emptyPage("limit");
   starts.push(now);
-  const task = request(session, m, query, page).catch(() => emptyPage("error"));
+  const task = request(session, job).catch(() => emptyPage("error"));
   pending.set(id, task);
   try {
     const result = await task;
     if (result.state === "ok" || result.state === "partial") {
-      if (pages.size >= 64) pages.delete(pages.keys().next().value!);
+      if (pages.size >= 128) pages.delete(pages.keys().next().value!);
       pages.set(id, { until: Date.now() + 300000, page: result });
     }
     return result;

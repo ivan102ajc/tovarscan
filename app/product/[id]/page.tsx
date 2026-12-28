@@ -1,4 +1,5 @@
 "use client";
+import { OfferImage } from "@/components/offer-image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, Bell } from "lucide-react";
@@ -54,13 +55,7 @@ export default function Detail() {
       <div className="detail-grid">
         <div className="gallery">
           <div className="main-img">
-            {p.images.length ? (
-              <img
-                src={p.images[active] || p.images[0]}
-                referrerPolicy="no-referrer"
-                alt={p.title}
-              />
-            ) : (
+            <OfferImage p={p} large priority frame={active} alt={p.title}>
               <a
                 className="missing-photo"
                 target="_blank"
@@ -69,7 +64,7 @@ export default function Detail() {
               >
                 Фото на площадке <ArrowUpRight size={17} />
               </a>
-            )}
+            </OfferImage>
           </div>
           <div className="thumbs">
             {p.images.map((image, i) => (
@@ -79,7 +74,14 @@ export default function Detail() {
                 aria-pressed={active === i}
                 onClick={() => show(i)}
               >
-                <img src={image} alt="" />
+                <img
+                  src={image}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    e.currentTarget.hidden = true;
+                  }}
+                />
               </button>
             ))}
           </div>

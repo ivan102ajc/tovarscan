@@ -1,6 +1,6 @@
 import { markets } from "@/lib/market-links";
-import { personalSession } from "@/lib/personal";
-import { searchPersonal } from "@/lib/mcp-search";
+import { personalSession, readTicket } from "@/lib/personal";
+import { searchPersonal, loadPhoto } from "@/lib/mcp-search";
 import { emptyPage } from "@/lib/priceapi";
 import { createProvider } from "@/lib/priceapi";
 export const runtime = "nodejs";
@@ -34,7 +34,7 @@ export async function POST(request: Request) {
     return bad(403);
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json")
     return bad(415);
-  if (!request.body || Number(request.headers.get("content-length")) > 2048)
+  if (!request.body || Number(request.headers.get("content-length")) > 8192)
     return bad(413);
   try {
     const reader = request.body.getReader(),
@@ -44,13 +44,22 @@ export async function POST(request: Request) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 2048) {
+      if (size > 8192) {
         await reader.cancel();
         return bad(413);
       }
       chunks.push(value);
     }
     const data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (data && typeof data === "object" && Object.hasOwn(data, "photo")) {
+      const session = await personalSession(request);
+      if (!session || session.sid !== data.session)
+        return result(emptyPage("auth"));
+      const target = await readTicket(session.sid, data.photo);
+      if (!target) return bad(400);
+      return result(await loadPhoto(session, target));
+    }
+    if (size > 2048) return bad(413);
     const market = markets.find((m) => m === data?.marketplace);
     const q = data?.query,
       page = data?.page;

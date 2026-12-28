@@ -17,6 +17,7 @@ import { defaults, filterOffers, type Filters } from "@/lib/filters";
 import type { Marketplace, Product, SortOption } from "@/lib/types";
 import { remember } from "@/lib/store";
 import { SourceLinks, useMarketplaceSearch } from "./search-sources";
+import { useResultPhotos } from "./use-result-photos";
 import { Cards } from "./product-card";
 import { FiltersSidebar } from "./filters-sidebar";
 export function Catalog({
@@ -92,6 +93,12 @@ export function Catalog({
             photo.indexOf(photoKey(b.images[0])),
         )
       : searchProducts(filtered, query, sort);
+  const photos = useResultPhotos(
+    results,
+    search.photoSession,
+    search.tickets,
+    search.expired || search.blocked || search.limited,
+  );
   const headline = query
     ? query[0].toUpperCase() + query.slice(1)
     : photo.length
@@ -242,10 +249,15 @@ export function Catalog({
                 !offers.some((p) => selected.includes(p.marketplace))
               }
               search={search}
+              photos={photos}
             />
           )}
           {results.length ? (
-            <Cards list={results} rows={rows} />
+            <Cards
+              list={photos.items}
+              rows={rows}
+              pendingPhotos={photos.pending}
+            />
           ) : search.loading ? (
             <p className="muted" role="status">
               Загружаем предложения…

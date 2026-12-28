@@ -1,4 +1,5 @@
 "use client";
+import { OfferImage } from "@/components/offer-image";
 import Link from "next/link";
 import { useList, flip, useProducts } from "@/lib/store";
 import { formatPrice, productPath, pluralizeProducts } from "@/lib/mock-data";
@@ -52,15 +53,9 @@ export default function Compare() {
                 {list.map((p) => (
                   <th key={p.id} className="compare-product">
                     <Link href={productPath(p)}>
-                      {p.images[0] ? (
-                        <img
-                          src={p.images[0]}
-                          referrerPolicy="no-referrer"
-                          alt=""
-                        />
-                      ) : (
+                      <OfferImage p={p}>
                         <span className="no-thumb">Без фото</span>
-                      )}
+                      </OfferImage>
                       {p.title}
                     </Link>
                     <button onClick={() => flip("compare", p.id)}>
