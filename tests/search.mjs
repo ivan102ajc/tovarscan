@@ -25,7 +25,7 @@ for (const type of [chromium, webkit]) {
             Math.min(innerWidth, visualViewport.width) + 1,
         ),
       );
-    const query = "кофемашина";
+    const query = "термосумка ZXQ984174";
     await page.goto("/");
     await page.waitForLoadState("networkidle");
     const input = page.getByRole("combobox", { name: "Поиск товаров" });
@@ -34,6 +34,11 @@ for (const type of [chromium, webkit]) {
     await page.waitForURL(/catalog\?q=/);
     await l(".result-count").waitFor();
     const links = l("[data-search-market]");
+    await links.first().waitFor();
+    assert.doesNotMatch(
+      await l("main").innerText(),
+      /Регистрация|Войти через PriceAPI/,
+    );
     assert.equal(
       await links.count(),
       5,
@@ -88,7 +93,7 @@ for (const type of [chromium, webkit]) {
     console.log(
       type.name(),
       baseURL,
-      "поиск без ключа: 5 → 4, точный запрос, модели JBL и Casio, демо, 0 вызовов API",
+      "поиск без ключа: 5 → 4, точный запрос, модели JBL и Casio, демо, 0 вызовов поиска PriceAPI",
     );
   } finally {
     await browser.close();

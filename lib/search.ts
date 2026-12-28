@@ -1,8 +1,27 @@
 import type { Product, SortOption } from "./types";
+import { categoryRoot } from "./section-words";
 import models from "./models.json";
 const normalize = (s: string) => s.toLowerCase().replaceAll("ё", "е").trim();
 const synonyms = new Map(
   Object.entries({
+    кофемашины: "кофемашин",
+    кофемашина: "кофемашин",
+    кофеварка: "кофеварк",
+    кофеварки: "кофеварк",
+    клавиатура: "клавиатур",
+    видеокарта: "видеокарт",
+    футболка: "футболк",
+    платье: "плать",
+    книга: "книг",
+    мультиварка: "мультиварк",
+    мышка: "мыш",
+    мышь: "мыш",
+    подушка: "подушк",
+    сумка: "сумк",
+    сковорода: "сковород",
+    стиралка: "стиральн",
+    зарядка: "зарядк",
+    курток: "куртка",
     телефон: "смартфон",
     телефоны: "смартфон",
     мобильник: "смартфон",
@@ -95,6 +114,15 @@ const budgetPattern =
   /(?:^|\s)(от|до)\s*(\d[\d\s]*)(?:руб(?:лей|ля)?\.?|₽|р\.?)?(?=\s|$)/gi;
 export const remoteQuery = (q: string) =>
   q.replace(budgetPattern, " ").replace(/\s+/g, " ").trim();
+const deviceKinds = new Map<string, string>([
+  ["ноутбук", "Ноутбуки"],
+  ["ноутбуки", "Ноутбуки"],
+  ["мыш", "Мыши"],
+  ["мыши", "Мыши"],
+  ["монитор", "Мониторы"],
+  ["мониторы", "Мониторы"],
+  ["клавиатур", "Клавиатуры"],
+]);
 function queryData(q: string) {
   let min = 0,
     max = Infinity;
@@ -110,11 +138,13 @@ function queryData(q: string) {
   const tokens = words(stripped).flatMap((w) =>
     (synonyms.get(w) ?? w).split(" "),
   );
-  return { tokens, min, max };
+  // Distinguish the requested product from accessories “для ноутбука”.
+  const category = tokens.length === 1 ? deviceKinds.get(tokens[0]) : undefined;
+  return { tokens, min, max, category };
 }
 function matches(
   p: Product,
-  { tokens, min, max }: ReturnType<typeof queryData>,
+  { tokens, min, max, category }: ReturnType<typeof queryData>,
 ) {
   if (
     p.price === null
@@ -124,6 +154,7 @@ function matches(
     return false;
   // The provider already searched this query. Keep its morphology and rankings.
   if (p.online) return true;
+  if (category && category !== p.category) return false;
   const traits = Object.entries(p.characteristics).flatMap(([k, v]) =>
     v === "Нет" ? [] : [k, v],
   );
@@ -131,11 +162,13 @@ function matches(
     [
       p.title,
       p.sourceId,
+      p.marketplace === "Wildberries" ? "wb вб артикул" : "",
       p.description,
       p.keywords,
       p.category,
       p.marketplace,
       p.seller,
+      ...(p.sizes?.length ? ["размер", ...p.sizes.map((s) => s.label)] : []),
       ...traits,
     ].join(" "),
   );
@@ -158,11 +191,14 @@ function matches(
     ].some((s) => s && ` ${code(s)} `.includes(` ${probe} `))
   )
     return true;
+  const roots = words(p.category).map(categoryRoot);
   return tokens.every((t) => {
     if (t === "часы") return p.category === "Часы";
     if (t === "смартфон") return p.category === "Смартфоны";
     if (t === "смарт") return p.characteristics.Механизм === "Смарт-часы";
     if (t === "телефон") return p.category === "Смартфоны";
+    if (t === "кофе") return fields.includes("кофе");
+    if (t.length >= 4 && roots.includes(categoryRoot(t))) return true;
     return fields.some(
       (x) => x === t || (t.length >= 3 && !/^\d+$/.test(t) && x.startsWith(t)),
     );

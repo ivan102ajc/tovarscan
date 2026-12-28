@@ -1,7 +1,7 @@
 "use client";
 import { ChevronDown, X } from "lucide-react";
 import { marketplaces, pluralizeProducts } from "@/lib/mock-data";
-import { field, type Filters } from "@/lib/filters";
+import { facetValues, type Filters } from "@/lib/filters";
 import type { Product, Marketplace } from "@/lib/types";
 import { Input } from "./ui/input";
 const flags = {
@@ -64,14 +64,17 @@ export function FiltersSidebar({
   const groups = [
     "Категория",
     "Бренд",
+    "Размер",
     "Продавец",
-    ...keys.filter((k) => k !== "Бренд" && k !== "Категория"),
+    ...keys.filter(
+      (k) => !["Бренд", "Категория", "Продавец", "Размер"].includes(k),
+    ),
   ];
   function facet(k: string) {
     const values = Array.from(
       new Set(
         (k === "Категория" ? offers : relevant)
-          .map((p) => field(p, k))
+          .flatMap((p) => facetValues(p, k))
           .filter(Boolean),
       ),
     );

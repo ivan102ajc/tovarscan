@@ -1,9 +1,19 @@
-import { onSite, personalSession, privateHeaders, start } from "@/lib/personal";
+import {
+  hasSessionCookie,
+  onSite,
+  personalSession,
+  privateHeaders,
+  start,
+} from "@/lib/personal";
 export const runtime = "nodejs";
 export async function GET(request: Request) {
   const session = await personalSession(request);
   return Response.json(
-    { supported: onSite(request), sid: session?.sid ?? null },
+    {
+      supported: onSite(request),
+      sid: session?.sid ?? null,
+      expired: onSite(request) && !session && hasSessionCookie(request),
+    },
     { headers: privateHeaders },
   );
 }

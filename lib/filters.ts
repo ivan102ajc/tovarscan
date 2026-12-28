@@ -18,6 +18,11 @@ export const defaults = {
 export type Filters = typeof defaults;
 export const field = (p: Product, k: string) =>
   k === "Продавец" ? p.seller : p.characteristics[k];
+export function facetValues(p: Product, k: string): string[] {
+  if (k === "Размер" && p.sizes?.length) return p.sizes.map((s) => s.label);
+  const v = field(p, k);
+  return v ? [v] : [];
+}
 export function filterOffers(list: Product[], f: Filters) {
   return list.filter(
     (p) =>
@@ -36,7 +41,8 @@ export function filterOffers(list: Product[], f: Filters) {
         (f.pickup && /пункт/i.test(p.deliveryType)) ||
         (f.courier && /курьер/i.test(p.deliveryType))) &&
       Object.entries(f.facets).every(
-        ([k, values]) => !values.length || values.includes(field(p, k)),
+        ([k, values]) =>
+          !values.length || facetValues(p, k).some((v) => values.includes(v)),
       ),
   );
 }

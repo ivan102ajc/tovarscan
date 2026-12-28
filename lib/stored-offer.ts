@@ -62,6 +62,32 @@ export function decodeOnline(raw: string): Product | null {
       )
     )
       return null;
+    delete p.gallery;
+    if (
+      p.marketplace !== "Wildberries" ||
+      !Array.isArray(p.sizes) ||
+      p.sizes.length > 80 ||
+      !p.sizes.every(
+        (s) =>
+          s &&
+          typeof s.label === "string" &&
+          s.label.length > 0 &&
+          s.label.length <= 32 &&
+          s.measurements &&
+          typeof s.measurements === "object" &&
+          !Array.isArray(s.measurements) &&
+          Object.keys(s.measurements).length <= 20 &&
+          Object.entries(s.measurements).every(
+            ([k, v]) =>
+              !(k in Object.prototype) &&
+              k.length <= 65 &&
+              typeof v === "string" &&
+              v.length <= 120,
+          ),
+      )
+    )
+      delete p.sizes;
+    delete p.extraTraits;
     if (!p.images.length && p.marketplace === "Wildberries") {
       const cover = wbPhoto(p.sourceId);
       if (cover) p.images = [cover];

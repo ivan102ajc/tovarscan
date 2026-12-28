@@ -113,15 +113,50 @@ for (const type of [chromium, webkit]) {
     });
     const l = (s) => p.locator(s);
     const button = (name) => p.getByRole("button", { name, exact: true });
-    await p.goto(
+    const browse =
       host +
-        "/catalog?" +
-        new URLSearchParams({ q: sample.query, sources: "Wildberries,Ozon" }),
-    );
+      "/catalog?" +
+      new URLSearchParams({ q: sample.query, sources: "Wildberries,Ozon" });
+    const winter =
+      host +
+      "/catalog?" +
+      new URLSearchParams({ q: "зимняя куртка", sources: "Wildberries,Ozon" });
+    const settings = p.getByRole("dialog", { name: "Настройки поиска" });
+    const openSettings = async () => {
+      await l(".access-entry").click();
+      await settings.waitFor();
+    };
+    await context.addCookies([
+      {
+        name: "__Host-ts-session",
+        value: "expired-test-only",
+        url: host + "/",
+        secure: true,
+        httpOnly: true,
+      },
+    ]);
+    await p.goto(winter);
+    await l(".access-entry").filter({ hasText: "Войти снова" }).waitFor();
+    await l("[data-offer]").first().waitFor();
+    assert.equal(await l(".source-hub:visible").count(), 0);
+    await openSettings();
+    assert.equal(await p.getByRole("link", { name: "Регистрация" }).count(), 0);
     await button("Войти через PriceAPI").click();
     await p.getByText("Разрешить в тесте").click();
     await p.waitForURL(/connection=ready/);
-    assert.equal(new URL(p.url()).searchParams.get("q"), sample.query);
+    assert.equal(new URL(p.url()).searchParams.get("q"), "зимняя куртка");
+    await button("Искать на площадках").waitFor();
+    assert.equal(await settings.count(), 0);
+    assert.equal(await l(".source-hub:visible").count(), 0);
+    assert.doesNotMatch(
+      await l("main").innerText(),
+      /Регистрация|Войти через PriceAPI|Показаны товары из/,
+    );
+    await openSettings();
+    assert.equal(await p.getByRole("link", { name: "Регистрация" }).count(), 0);
+    assert.ok(await button("Выйти из PriceAPI").isVisible());
+    await button("Закрыть настройки поиска").click();
+    await p.goto(browse);
     await button("Искать на площадках").waitFor();
     assert.equal(requests.length, 0);
     assert.equal(await l("[data-search-market]").count(), 2);
@@ -218,21 +253,26 @@ for (const type of [chromium, webkit]) {
     await button("Искать на площадках").waitFor();
     assert.equal(requests.filter((r) => !r.photo).length, 4);
     const option = p.getByRole("checkbox", { name: /Если фото нет/ });
+    await openSettings();
     await option.uncheck();
     await p.reload();
     await button("Искать на площадках").waitFor();
+    await openSettings();
     assert.equal(
       await option.isChecked(),
       false,
       "Отказ от запросов фото не должен сбрасываться при обновлении вкладки",
     );
+    await button("Закрыть настройки поиска").click();
     await button("Искать на площадках").click();
     await verifyPhoto(firstPhoto);
     await p.waitForLoadState("networkidle");
     assert.equal(requests.filter((r) => r.photo).length, photos.length);
     const before = requests.length;
+    await openSettings();
     await button("Выйти из PriceAPI").click();
     await p.waitForURL(/connection=off/);
+    await openSettings();
     await button("Войти через PriceAPI").waitFor();
     assert.ok(
       !(await context.cookies(host)).some((c) => c.name.includes("ts-session")),

@@ -1,0 +1,83 @@
+{
+  "@marketfront/SearchSchemaOrg": {
+    "/searchSchemaOrg": {
+      "items": [
+        {
+          "productId": "5743012934",
+          "productRating": {
+            "source": "snippet",
+            "rating": 4.8,
+            "ratingCount": 394
+          },
+          "description": "Цвет товара: черный; Тип используемого кофе: молотый / зерновой; Давление: 15 бар; Тип напитка: капучино, эспрессо; Приготовление капучино: автоматическое",
+          "sku": "5743012933",
+          "image": "https://avatars.mds.yandex.net/get-mpic/19803269/pic1b4ef7426e58f5420af22358c99c6df0/orig",
+          "name": "Автоматическая кофемашина Philips EP2339/40, капучинатор LatteGo, керамические жернова, тихая работа",
+          "price": 38170,
+          "priceCurrency": "RUB",
+          "rating": 4.8,
+          "ratingCount": 394,
+          "url": "https://market.yandex.ru/card/avtomaticheskaya-kofemashina-philips-ep233940-vstroyennaya-kofemolka-15-bar/5421128190",
+          "position": 1
+        }
+      ]
+    }
+  },
+  "@light/AddToCartButton": {
+    "/item/addToCartButton": {
+      "pendingCartItem": {
+        "offerId": "B8WIbL5efVM4LY_TQ0E4YA",
+        "productId": "5743012934",
+        "skuId": "5743012933",
+        "price": {
+          "value": "385560000000",
+          "currency": "RUR",
+          "valueFmt": "38556"
+        },
+        "name": "Автоматическая кофемашина Philips EP2339/40, капучинатор LatteGo, керамические жернова, тихая работа",
+        "businessId": "7190498",
+        "offerLinkParams": {
+          "oskuId": "5421128190",
+          "businessId": "7190498",
+          "slug": "avtomaticheskaya-kofemashina-philips-ep233940-vstroyennaya-kofemolka-15-bar",
+          "waremd5": "B8WIbL5efVM4LY_TQ0E4YA",
+          "isAdult": false
+        }
+      }
+    }
+  },
+  "@light/ToggleWishlist": {
+    "/item/toggleWishlist": {
+      "offerId": "B8WIbL5efVM4LY_TQ0E4YA",
+      "skuId": "5743012933",
+      "businessId": "7190498",
+      "productId": "5743012934",
+      "oskuId": "5421128190",
+      "picture": "https://avatars.mds.yandex.net/get-mpic/19803269/pic1b4ef7426e58f5420af22358c99c6df0/"
+    }
+  },
+  "@marketfront/SnippetConstructor/SimpleGallery/ImageManager": {
+    "/item/gallery/imageManager": {
+      "propsToCreateImages": {
+        "pictures": [
+          {
+            "picture": {
+              "baseUrl": "https://avatars.mds.yandex.net/get-mpic/19803269/pic1b4ef7426e58f5420af22358c99c6df0/",
+              "width": 900,
+              "height": 1200
+            },
+            "type": "IMAGE"
+          },
+          {
+            "picture": {
+              "baseUrl": "https://avatars.mds.yandex.net/get-mpic/5235397/pica1ed6a69b0adca8ebc6c35009dc85dd6/",
+              "width": 900,
+              "height": 1200
+            },
+            "type": "IMAGE"
+          }
+        ]
+      }
+    }
+  }
+}

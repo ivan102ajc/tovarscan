@@ -14,6 +14,7 @@ import type { Marketplace } from "@/lib/types";
 type Intent = { q: string; sources: string; sid: string; at: number };
 const Access = createContext<{
   sid: string;
+  expired: boolean;
   ready: boolean;
   supported: boolean;
   auto: boolean;
@@ -22,6 +23,7 @@ const Access = createContext<{
   take: (q: string, markets: Marketplace[]) => boolean;
 }>({
   sid: "",
+  expired: false,
   ready: false,
   supported: false,
   auto: false,
@@ -32,8 +34,9 @@ const Access = createContext<{
 export const useAccess = () => useContext(Access);
 const sourceKey = (markets: Marketplace[]) => [...markets].sort().join(",");
 export function PersonalAccess({ children }: { children: ReactNode }) {
-  const [{ sid, ready, supported }, set] = useState({
+  const [{ sid, expired, ready, supported }, set] = useState({
     sid: "",
+    expired: false,
     ready: false,
     supported: false,
   });
@@ -54,10 +57,15 @@ export function PersonalAccess({ children }: { children: ReactNode }) {
         const value = await response.json();
         if (next.signal.aborted) return;
         const sid = typeof value.sid === "string" ? value.sid : "";
-        set({ sid, ready: true, supported: value.supported === true });
+        set({
+          sid,
+          expired: !sid && value.expired === true,
+          ready: true,
+          supported: value.supported === true,
+        });
       } catch {
         if (!next.signal.aborted)
-          set({ sid: "", ready: true, supported: false });
+          set({ sid: "", expired: false, ready: true, supported: false });
       }
     }
     void check();
@@ -93,32 +101,52 @@ export function PersonalAccess({ children }: { children: ReactNode }) {
   }
   return (
     <Access.Provider
-      value={{ sid, ready, supported, auto, setAuto, submit, take }}
+      value={{ sid, expired, ready, supported, auto, setAuto, submit, take }}
     >
       {children}
     </Access.Provider>
+  );
+}
+type AccountQuery = { q: string; selected: Marketplace[] };
+export function AccountForm({
+  q,
+  selected,
+  connected = false,
+}: AccountQuery & { connected?: boolean }) {
+  return (
+    <form action="/api/priceapi" method="post">
+      <input type="hidden" name="q" value={q} />
+      <input type="hidden" name="sources" value={selected.join(",")} />
+      <input
+        type="hidden"
+        name="action"
+        value={connected ? "logout" : "login"}
+      />
+      <button
+        className={connected ? "access-text" : "button button-dark"}
+        type="submit"
+      >
+        {connected ? "Выйти из PriceAPI" : "Войти через PriceAPI"}
+      </button>
+    </form>
   );
 }
 export function ConnectionActions({
   q,
   selected,
   connection,
-  start,
   photosEnabled,
   togglePhotos,
-  canStart,
   expired,
 }: {
   q: string;
   selected: Marketplace[];
   connection: string;
-  start: () => void;
   photosEnabled: boolean;
   togglePhotos: (enabled: boolean) => void;
-  canStart: boolean;
   expired: boolean;
 }) {
-  const { sid, ready, supported, auto, setAuto } = useAccess();
+  const { sid, ready, supported, auto, setAuto, expired: stale } = useAccess();
   if (!ready)
     return (
       <p className="access-copy" role="status">
@@ -138,17 +166,18 @@ export function ConnectionActions({
       </a>
     );
   const connected = !!sid && !expired;
-  const warning = expired
-    ? "Доступ истёк. Войдите заново."
-    : connection === "invalid"
-      ? "Ссылка входа устарела. Начните вход заново."
-      : connection === "cancelled"
-        ? "Вход отменён."
-        : connection === "failed"
-          ? "Подключение не удалось. Попробуйте войти снова."
-          : !sid && connection === "ready"
-            ? "Сеанс не найден. Проверьте, разрешены ли cookie."
-            : "";
+  const warning =
+    expired || stale
+      ? "Сеанс завершён. Войдите в существующий аккаунт PriceAPI. Повторная регистрация не нужна."
+      : connection === "invalid"
+        ? "Ссылка входа устарела. Начните вход заново."
+        : connection === "cancelled"
+          ? "Вход отменён."
+          : connection === "failed"
+            ? "Подключение не удалось. Попробуйте войти снова."
+            : !sid && connection === "ready"
+              ? "Сеанс не найден. Проверьте, разрешены ли cookie."
+              : "";
   return (
     <div className="access-area">
       {warning && (
@@ -157,27 +186,8 @@ export function ConnectionActions({
         </p>
       )}
       <div className="access-row">
-        {connected && canStart && (
-          <button type="button" className="button button-dark" onClick={start}>
-            Искать на площадках
-          </button>
-        )}
-        <form action="/api/priceapi" method="post">
-          <input type="hidden" name="q" value={q} />
-          <input type="hidden" name="sources" value={selected.join(",")} />
-          <input
-            type="hidden"
-            name="action"
-            value={connected ? "logout" : "login"}
-          />
-          <button
-            className={connected ? "access-text" : "button button-dark"}
-            type="submit"
-          >
-            {connected ? "Выйти из PriceAPI" : "Войти через PriceAPI"}
-          </button>
-        </form>
-        {!connected ? (
+        <AccountForm q={q} selected={selected} connected={connected} />
+        {!connected && !expired && !stale && (
           <a
             href="https://priceapi.ru/register"
             rel="noopener noreferrer"
@@ -186,7 +196,8 @@ export function ConnectionActions({
           >
             Регистрация
           </a>
-        ) : (
+        )}
+        {connected && (
           <a
             href="https://priceapi.ru/cabinet"
             target="_blank"
@@ -221,7 +232,7 @@ export function ConnectionActions({
       <p className="access-copy">
         {connected
           ? "Используется бесплатный лимит PriceAPI. Каждая площадка, повтор и новая страница расходуют его отдельно."
-          : "Вход нужен для поиска за пределами подборки. Используется только бесплатный лимит вашего аккаунта."}
+          : "Каталог работает без регистрации. По желанию можно подключить дополнительные результаты через свой бесплатный лимит PriceAPI."}
       </p>
     </div>
   );

@@ -22,6 +22,7 @@ import { Cards } from "./product-card";
 import { FiltersSidebar } from "./filters-sidebar";
 export function Catalog({
   connection,
+  publicSection,
   offers: local,
   enabled,
   demo,
@@ -33,6 +34,7 @@ export function Catalog({
   mode,
 }: {
   connection: string;
+  publicSection: string;
   offers: Product[];
   enabled: boolean;
   demo: boolean;
@@ -79,6 +81,7 @@ export function Catalog({
     selected,
     enabled && !demo && !photo.length,
     local,
+    publicSection,
   );
   const { offers } = search;
   const filtered = filterOffers(
@@ -120,7 +123,23 @@ export function Catalog({
             <h1>{headline}</h1>
             <span className="result-count" aria-live="polite">
               {pluralizeProducts(results.length)}
+              {!demo &&
+                !photo.length &&
+                raw &&
+                !search.active &&
+                !results.some((p) => p.online) &&
+                results.length > 0 &&
+                " в подборке"}
             </span>
+            {access.sid && search.canStart && selected.length > 0 && (
+              <button
+                type="button"
+                className="search-now"
+                onClick={search.start}
+              >
+                <Search size={16} aria-hidden="true" /> Искать на площадках
+              </button>
+            )}
           </div>
           {raw !== query && (
             <p className="muted">
@@ -284,7 +303,7 @@ export function Catalog({
                 </button>
               )}
               <div className="flex gap-3 justify-center flex-wrap">
-                {categories.map((c) => (
+                {categories.slice(0, demo ? 5 : 10).map((c) => (
                   <Link
                     className="underline"
                     href={

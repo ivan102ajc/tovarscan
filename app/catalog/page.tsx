@@ -1,3 +1,4 @@
+import { resolveSection } from "@/lib/category-index";
 import { marketplaceAdapters } from "@/lib/adapters";
 import { marketplaces } from "@/lib/mock-data";
 import { photoKey } from "@/lib/photo";
@@ -32,6 +33,7 @@ export default async function CatalogPage({
   return (
     <Catalog
       key={JSON.stringify(params)}
+      publicSection={demo || photo.length ? "" : resolveSection(q)}
       demo={demo}
       enabled={
         !process.env.VERCEL &&

@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { SizeChoice } from "@/components/size-choice";
 import { OfferImage } from "./offer-image";
 import Link from "next/link";
 import {
@@ -193,6 +194,7 @@ export function ProductCard({
         </Link>
         <p className="product-description">{p.description}</p>
         <Stars p={p} />
+        <SizeChoice p={p} />
         <div className="product-meta">
           {status && (
             <div>
@@ -242,7 +244,7 @@ export function Cards({
         <ProductCard
           key={p.id}
           product={p}
-          priority={i < (rows ? 3 : 6)}
+          priority={i < (rows ? 4 : 10)}
           photoPending={pendingPhotos?.has(p.id)}
         />
       ))}

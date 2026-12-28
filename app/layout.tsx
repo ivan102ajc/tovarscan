@@ -14,7 +14,14 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="ru">
+    <html lang="ru" suppressHydrationWarning>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{if(localStorage.getItem('tovarscan:theme')==='black')document.documentElement.dataset.theme='black'}catch{}`,
+          }}
+        />
+      </head>
       <body>
         <PersonalAccess>
           <AppShell>{children}</AppShell>

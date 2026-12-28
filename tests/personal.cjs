@@ -117,6 +117,9 @@ test("Вход и запрос через MCP: только сессия сво�
   assert.ok(!JSON.stringify(current).includes("local-bearer"));
   assert.equal((await inspect("")).sid, null);
   assert.equal((await inspect(cookie + "altered")).sid, null);
+  assert.equal((await inspect(cookie + "altered")).expired, true);
+  assert.equal((await inspect("")).expired, false);
+  assert.equal(current.expired, false);
   assert.equal((await send("mismatched", cookie)).state, "auth");
   assert.equal((await send(current.sid, "")).state, "auth");
   assert.equal(log.filter((v) => v.name === "search_products").length, 0);
@@ -261,4 +264,31 @@ test("Фото: только найденный товар в своей сес�
   account.requests_left = 0;
   assert.equal((await photo(data.tickets[two.id])).state, "limit");
   assert.equal(log.filter((v) => v.name === "get_details").length, 1);
+});
+
+test("Сеанс переживает смену сборки, но не смену серверного ключа", async (t) => {
+  const { randomBytes } = require("node:crypto");
+  const { GET } = require("../app/api/priceapi/route.ts");
+  const previous = process.env.TOVARSCAN_SESSION_KEY;
+  t.after(() => {
+    if (previous === undefined) delete process.env.TOVARSCAN_SESSION_KEY;
+    else process.env.TOVARSCAN_SESSION_KEY = previous;
+  });
+  t.mock.method(globalThis, "fetch", require("./mcp-fixture.cjs").handler([]));
+  const fixed = randomBytes(32).toString("hex");
+  process.env.TOVARSCAN_SESSION_KEY = fixed;
+  const cookie = await grant();
+  const inspect = async () =>
+    (await (await GET(new Request(root, { headers: { cookie } }))).json()).sid;
+  const sid = await inspect();
+  assert.ok(sid);
+  process.env.TOVARSCAN_SESSION_KEY = randomBytes(32).toString("hex");
+  assert.equal(await inspect(), null, "Чужой ключ не должен принимать сеанс");
+  process.env.TOVARSCAN_SESSION_KEY = "invalid";
+  assert.equal(await inspect(), null);
+  process.env.TOVARSCAN_SESSION_KEY = fixed;
+  // The new deployment has no access to the build-local file from the old one.
+  const old = process.cwd();
+  t.mock.method(process, "cwd", () => require("node:path").join(old, "tests"));
+  assert.equal(await inspect(), sid);
 });

@@ -15,6 +15,10 @@ const redirect = site + "/api/priceapi/callback";
 export const resource = issuer + "/mcp";
 const loginCookie = "__Host-ts-connect";
 const sessionCookie = "__Host-ts-session";
+export const hasSessionCookie = (r: Request) =>
+  (r.headers.get("cookie") || "")
+    .split(";")
+    .some((s) => s.trim().startsWith(sessionCookie + "="));
 export const privateHeaders = {
   "Cache-Control": "private, no-store",
   "Referrer-Policy": "no-referrer",
@@ -23,6 +27,13 @@ export const privateHeaders = {
 export const onSite = (r: Request) =>
   (r.headers.get("host") || new URL(r.url).host) === new URL(site).host;
 function sessionKey() {
+  // Production sessions must outlive a deployment, but never a key rotation.
+  const secret = process.env.TOVARSCAN_SESSION_KEY;
+  if (secret !== undefined || process.env.VERCEL_ENV === "production") {
+    if (!secret || !/^[a-f0-9]{64}$/i.test(secret))
+      throw Error("Missing session configuration");
+    return Buffer.from(secret, "hex");
+  }
   const key = readFileSync(join(process.cwd(), ".tovarscan/session.key"));
   if (key.byteLength !== 32) throw Error("Missing session configuration");
   return key;

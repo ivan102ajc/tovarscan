@@ -75,13 +75,29 @@ test("Пять сайтов: проверяем точное предложен�
         currency: "RUB",
         seller: o.seller,
       }));
-    const output = parsePage(m, query, 1, {
-      ...example,
-      site: siteFor(m),
-      query,
-      items: input,
-    });
-    assert.equal(new Set(output.items.map((o) => o.id)).size, input.length);
+    // A real page cannot exceed 200 entries. Exercise the whole catalogue across pages.
+    const ids = new Set();
+    for (let i = 0; i < input.length; i += 200) {
+      const output = parsePage(m, query, 1 + i / 200, {
+        ...example,
+        page: 1 + i / 200,
+        site: siteFor(m),
+        query,
+        items: input.slice(i, i + 200),
+      });
+      output.items.forEach((o) => ids.add(o.id));
+    }
+    assert.equal(ids.size, input.length);
+    if (input.length > 200)
+      assert.equal(
+        parsePage(m, query, 1, {
+          ...example,
+          site: siteFor(m),
+          query,
+          items: input.slice(0, 201),
+        }).state,
+        "error",
+      );
   }
   const item = example.items[0];
   const run = (items) =>

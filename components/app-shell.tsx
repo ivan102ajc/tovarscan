@@ -13,6 +13,7 @@ import {
 import { useList, useProducts } from "@/lib/store";
 import { categories, catalogPath, marketplaces } from "@/lib/mock-data";
 import { useAccess } from "./personal-access";
+import { ColorScheme } from "./color-scheme";
 import { SearchBox } from "./search";
 import type { Marketplace } from "@/lib/types";
 export const Sources = createContext<{
@@ -25,7 +26,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [selected, set] = useState(marketplaces);
   const [catalog, setCatalog] = useState(marketplaces);
-  const { sid, auto } = useAccess();
+  const { sid, auto, expired } = useAccess();
   const fav = useList("favorites"),
     comp = useList("compare"),
     alerts = useList("alerts"),
@@ -68,6 +69,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               Каталог
             </Link>
             <SearchBox key={pathname} selected={active} />
+            <ColorScheme />
             <nav aria-label="Личный раздел">
               {links.map(([href, label, Icon, n]) => (
                 <Link
@@ -86,15 +88,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="categories" aria-label="Категории товаров">
             <Link href={catalogPath("", active)}>Все категории</Link>
-            <Link className="access-entry" href="/catalog#connect">
+            <Link
+              className="access-entry"
+              href="/catalog#connect"
+              aria-haspopup="dialog"
+              onClick={(event) => {
+                if (
+                  event.button !== 0 ||
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey
+                )
+                  return;
+                const panel =
+                  document.querySelector<HTMLDialogElement>("dialog#connect");
+                if (!panel) return;
+                event.preventDefault();
+                panel.showModal();
+              }}
+            >
               {sid
                 ? auto
                   ? "Поиск включён"
                   : "Мой PriceAPI"
-                : "Подключить поиск"}
+                : expired
+                  ? "Войти снова"
+                  : "Настройки поиска"}
             </Link>
             {categories.map((c) => (
-              <Link key={c.name} href={catalogPath(c.name, active)}>
+              <Link
+                key={c.name}
+                prefetch={false}
+                href={catalogPath(c.name, active)}
+              >
                 {c.name}
               </Link>
             ))}

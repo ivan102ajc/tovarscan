@@ -1,4 +1,5 @@
 "use client";
+import { SizeChoice } from "@/components/size-choice";
 import { OfferImage } from "@/components/offer-image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -25,6 +26,7 @@ export default function Detail() {
         <Link href="/catalog">Вернуться в каталог</Link>
       </div>
     );
+  const images = [...p.images, ...(p.gallery || [])];
   const price = p.price;
   const checked = new Date(p.updatedAt).toLocaleDateString("ru-RU", {
     timeZone: "Europe/Moscow",
@@ -55,7 +57,13 @@ export default function Detail() {
       <div className="detail-grid">
         <div className="gallery">
           <div className="main-img">
-            <OfferImage p={p} large priority frame={active} alt={p.title}>
+            <OfferImage
+              p={{ ...p, images }}
+              large
+              priority
+              frame={active}
+              alt={p.title}
+            >
               <a
                 className="missing-photo"
                 target="_blank"
@@ -67,7 +75,7 @@ export default function Detail() {
             </OfferImage>
           </div>
           <div className="thumbs">
-            {p.images.map((image, i) => (
+            {images.map((image, i) => (
               <button
                 key={image}
                 aria-label={`Фото ${i + 1}`}
@@ -75,11 +83,18 @@ export default function Detail() {
                 onClick={() => show(i)}
               >
                 <img
-                  src={image}
+                  loading={i < 4 ? "eager" : "lazy"}
+                  src={
+                    i < p.images.length
+                      ? image
+                      : image.replace("/images/big/", "/images/c516x688/")
+                  }
                   alt=""
                   referrerPolicy="no-referrer"
                   onError={(e) => {
-                    e.currentTarget.hidden = true;
+                    const img = e.currentTarget;
+                    if (img.getAttribute("src") !== image) img.src = image;
+                    else if (img.parentElement) img.parentElement.hidden = true;
                   }}
                 />
               </button>
@@ -96,6 +111,7 @@ export default function Detail() {
           <Stars p={p} />
           <p>{p.description}</p>
           <Price p={p} />
+          <SizeChoice p={p} full />
           <dl>
             {Object.entries(terms).map(([k, v]) => (
               <div key={k}>
@@ -134,12 +150,14 @@ export default function Detail() {
           )}
           {Object.keys(p.characteristics).length > 0 && <h2>Характеристики</h2>}
           <dl>
-            {Object.entries(p.characteristics).map(([k, v]) => (
-              <div key={k}>
-                <dt>{k}</dt>
-                <dd>{v}</dd>
-              </div>
-            ))}
+            {Object.entries({ ...p.characteristics, ...p.extraTraits }).map(
+              ([k, v]) => (
+                <div key={k}>
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
+                </div>
+              ),
+            )}
           </dl>
           <h2>Отзывы</h2>
           {p.isSnapshot ? (

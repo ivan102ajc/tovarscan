@@ -210,7 +210,9 @@ export const products = marketplaces.flatMap((m, j) =>
   models.map((_, i) => make(m, j, i)),
 );
 export const allProducts = [...offers, ...products];
-export const categories = (Object.keys(remarks) as Category[]).map((name) => ({
+export const categories = [
+  ...new Set([...Object.keys(remarks), ...offers.map((p) => p.category)]),
+].map((name) => ({
   name,
   count: offers.filter((p) => p.category === name).length,
 }));
@@ -220,6 +222,8 @@ export const popularQueries = [
   "смартфон",
   "кроссовки",
   "наушники",
+  "кофемашина",
+  "ноутбук",
   "часы Casio",
   "часы до 5000 рублей",
 ];

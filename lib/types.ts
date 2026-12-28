@@ -4,7 +4,14 @@ export type Marketplace =
 export type Category =
   "Часы" | "Одежда" | "Смартфоны" | "Кроссовки" | "Наушники";
 
+export type SizeOption = {
+  label: string;
+  measurements: Record<string, string>;
+};
 export type Product = {
+  sizes?: SizeOption[];
+  gallery?: string[];
+  extraTraits?: Record<string, string>;
   id: string;
   title: string;
   description: string;

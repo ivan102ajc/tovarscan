@@ -2,7 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  outputFileTracingIncludes: { "/api/**/*": ["./.tovarscan/session.key"] },
+  outputFileTracingIncludes: process.env.TOVARSCAN_SESSION_KEY
+    ? {}
+    : { "/api/**/*": ["./.tovarscan/session.key"] },
   async headers() {
     return [
       {
