@@ -38,7 +38,7 @@ function useFeed(q: string, selected: Marketplace[], mode: string, revision: num
     running.current.set(m, abort);
     const items = page > 1 ? results[m]?.items || [] : [];
     const resume = live && page > 1 ? results[m]?.resume : undefined;
-    const deadline = AbortSignal.timeout(live ? 24000 : 30000);
+    const deadline = AbortSignal.timeout(live ? 24000 : 83000);
     update((old) => ({
       ...old,
       [m]: { state: "loading", page, items, more: false, resume, scope: page > 1 ? old[m]?.scope : undefined },
@@ -65,7 +65,7 @@ function useFeed(q: string, selected: Marketplace[], mode: string, revision: num
         !p || p.marketplace !== m || !p.id || !p.title || !Array.isArray(p.images)
       )) throw Error();
     } catch {
-      response = { state: "error", items: [], more: false };
+      response = { state: deadline.aborted ? "timeout" : "error", items: [], more: false };
     }
     if (abort.signal.aborted) return;
     running.current.delete(m);
@@ -123,7 +123,8 @@ function useFeed(q: string, selected: Marketplace[], mode: string, revision: num
     retry: () =>
       failed
         .filter((m) =>
-          ["pending", "error", "partial"].includes(results[m]!.state),
+          ["pending", "error", "busy", "timeout", "unverified"].includes(results[m]!.state) ||
+            (live && results[m]!.state === "limit"),
         )
         .forEach((m) => void load(m, results[m]!.page)),
   };
@@ -199,7 +200,10 @@ export function useMarketplaceSearch(
     start,
     expired: states.includes("auth"),
     blocked: states.includes("plan"),
-    limited: states.includes("limit") || (!active && guest.current.some((r) => r?.state === "limit")),
+    limited: states.includes("limit"),
+    busy: states.includes("busy") || (!active && guest.current.some((r) => r?.state === "limit" || r?.reason === "busy")),
+    unverified: states.includes("unverified"),
+    timedOut: states.includes("timeout"),
     pending: states.includes("pending"),
     partial: states.includes("partial"),
     providerFailed: extra.failed,
@@ -356,7 +360,19 @@ export function SourceLinks({
                 <p>Бесплатный тариф не подтверждён. Поиск через PriceAPI остановлен.</p>
               )}
               {search.limited && (
-                <p>Достигнут лимит. Новые запросы приостановлены.</p>
+                <p>PriceAPI сообщил, что бесплатный лимит исчерпан. Обычный поиск доступен.</p>
+              )}
+              {search.busy && !search.limited && (
+                <p>Слишком много запросов. Через минуту можно повторить поиск по площадкам, которые не ответили.</p>
+              )}
+              {search.unverified && (
+                <p>Не удалось проверить бесплатный остаток PriceAPI. Поиск по этим площадкам через PriceAPI не запущен.</p>
+              )}
+              {search.timedOut && (
+                <p>PriceAPI не успел ответить. Автоматического повтора не будет.</p>
+              )}
+              {search.photoSession && (search.unverified || search.limited || search.busy || search.timedOut) && (
+                <p><button type="button" onClick={() => dialog.current?.showModal()}>Проверить остаток</button></p>
               )}
               {search.pending && (
                 <p>Площадка ещё готовит ответ. Повторите поиск позже.</p>

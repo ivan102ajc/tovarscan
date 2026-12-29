@@ -140,6 +140,49 @@ export function AccountForm({
     </form>
   );
 }
+// Only an open account dialog reads the free balance. This endpoint cannot
+// search, fetch product details, or opt a user in to future requests.
+function Balance({ sid }: { sid: string }) {
+  const label = useRef<HTMLParagraphElement>(null);
+  const [message, show] = useState("");
+  useEffect(() => {
+    const dialog = label.current?.closest("dialog");
+    if (!dialog) return;
+    let active: AbortController | undefined;
+    const unknown = "PriceAPI не подтвердил остаток. Это не означает, что лимит исчерпан.";
+    async function read() {
+      active?.abort();
+      if (!dialog?.open) { show(""); return; }
+      const current = new AbortController();
+      active = current;
+      show("Проверяем бесплатный лимит…");
+      try {
+        const response = await fetch("/api/priceapi/balance", {
+          method: "POST", cache: "no-store", credentials: "same-origin",
+          headers: { "X-TovarScan-Session": sid },
+          signal: AbortSignal.any([current.signal, AbortSignal.timeout(20000)]),
+        });
+        const { state, remaining } = await response.json();
+        if (current.signal.aborted) return;
+        if (response.ok && (state === "ok" || state === "limit") &&
+            Number.isSafeInteger(remaining) && remaining >= 0) {
+          show(`Остаток бесплатного лимита: ${remaining} ед.`);
+        } else if (state === "auth") show("Сеанс PriceAPI истёк. Войдите снова.");
+        else if (state === "plan") show("Активный бесплатный тариф не подтверждён.");
+        else if (state === "busy") show("Слишком много запросов. Проверьте остаток через минуту.");
+        else if (state === "timeout") show("PriceAPI не успел ответить. Остаток неизвестен.");
+        else show(unknown);
+      } catch {
+        if (!current.signal.aborted) show(unknown);
+      }
+    }
+    const observer = new MutationObserver(() => void read());
+    observer.observe(dialog, { attributes: true, attributeFilter: ["open"] });
+    if (dialog.open) void read();
+    return () => { observer.disconnect(); active?.abort(); };
+  }, [sid]);
+  return <p ref={label} role="status" className="access-copy">{message}</p>;
+}
 export function ConnectionActions({
   q,
   selected,
@@ -199,6 +242,7 @@ export function ConnectionActions({
           После входа нажмите «Искать через PriceAPI». Учитывается только ваш бесплатный лимит.
         </p>
       )}
+      {connected && <Balance sid={sid} key={sid} />}
       <div className="access-row">
         <AccountForm q={q} selected={selected} connected={connected} />
         {!connected && !expired && !stale && (
