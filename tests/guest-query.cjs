@@ -158,6 +158,15 @@ test('Незнакомый товар в единственном числе: о
     assert.equal(next.items.length,0);assert.equal(seen.at(-1),'/category/mikronaushniki?page=2');
   }
 });
+test('Память — уточнение модели, а не часть названия раздела: GB и ГБ должны совпасть',async()=>{
+  const query='айфон 17 про 256 гб';
+  for(const [name,n] of [['Apple iPhone 17 Pro 256GB',1],['iPhone 17 Pro 256 ГБ',1],['iPhone 17 Pro 512GB',0],['iPhone 17 Pro 1256 ГБ',0],['Чехол для iPhone 17 Pro 256 ГБ',0]]){
+    const seen=[];
+    const page=await liveSearch(marketplace,query,1,async url=>{const path=new URL(url).pathname;seen.push(path);return path==='/category/smartfony-17-pro'?listing(name):missingShelf()});
+    assert.equal(page.items.length,n,name);
+    assert.deepEqual(seen,['/category/smartfony-17-pro']);
+  }
+});
 test('Несловарный товар с уточнением: продолжаем в общем разделе и не теряем условия',async()=>{
   for(const [query,slug,expected,wrong] of [
     ['Микронаушник Bluetooth','mikronaushniki','Микронаушник магнитный Bluetooth','Наушник Bluetooth'],
