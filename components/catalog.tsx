@@ -269,31 +269,34 @@ export function Catalog({
             className="selected"
             data-live-pending={search.live ? search.waiting : undefined}
           >
-            {selected.map((m) => (
-              <span className="source-pill" key={m}>
-                <button
-                  aria-label={"Исключить " + m}
-                  onClick={() => change(selected.filter((x) => x !== m))}
-                >
-                  {m}
-                  {search.live && <small>{search.status(m)}</small>}
-                  <X size={13} />
-                </button>
-                {search.live &&
-                  search.failed.includes(m) &&
-                  offers.length > 0 && (
+            {selected.map((m) => {
+              const direct = search.live && search.failed.includes(m) && offers.length > 0;
+              return (
+                <span className="source-pill" key={m}>
+                  {direct && (
                     <a
                       href={marketplaceSearch(m, raw)}
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label={`Открыть поиск на ${m}`}
-                      title={`Открыть поиск на ${m}`}
+                      title={`Нет ответа. Открыть поиск на ${m}`}
                     >
-                      ↗
+                      {m} <span aria-hidden="true">↗</span>
                     </a>
                   )}
-              </span>
-            ))}
+                  <button
+                    type="button"
+                    aria-label={"Исключить " + m}
+                    title={"Исключить " + m}
+                    onClick={() => change(selected.filter((x) => x !== m))}
+                  >
+                    {!direct && m}
+                    {!direct && search.live && <small>{search.status(m)}</small>}
+                    <X size={13} />
+                  </button>
+                </span>
+              );
+            })}
             {Object.entries(f.facets).flatMap(([k, values]) =>
               values.map((v) => (
                 <button
