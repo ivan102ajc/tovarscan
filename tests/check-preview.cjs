@@ -9,12 +9,18 @@ function check(key,cmd,args){
  if(key==='probe'||key==='browser')try{report[key].data=JSON.parse(r.stdout)}catch{}
  return r.status===0;
 }
-const paths=['components/personal-access.tsx','app/api/live/route.ts','app/catalog/page.tsx','lib/market-links.ts','components/search.tsx','lib/live-category.ts','lib/live-search.ts','lib/priceapi.ts','components/search-sources.tsx','components/catalog.tsx','tests/guest-query.cjs'];
+const paths=['app/api/priceapi/route.ts','components/app-shell.tsx','tests/personal-ui.mjs','components/personal-access.tsx','app/api/live/route.ts','app/catalog/page.tsx','lib/market-links.ts','components/search.tsx','lib/live-category.ts','lib/live-search.ts','lib/priceapi.ts','components/search-sources.tsx','components/catalog.tsx','tests/guest-query.cjs'];
 const {readFileSync}=require('node:fs');
 report.scan=paths.filter(path=>/(?:\beval\(|child_process|(?:password|secret|api_key|token)\s*=\s*["'][^"']{6,}["']|dangerouslySetInnerHTML)/i.test(readFileSync(path,'utf8')));
 delete process.env.TOVARSCAN_SESSION_KEY;
 delete process.env.PRICEAPI_KEY;
 delete process.env.PRICEAPI_ENABLED;
+check('base','pnpm',['test']);
 check('guest','pnpm',['exec','tsx','--test','tests/guest-query.cjs']);
-check('probe','node',['tests/cloud-browser.mjs']);
+if(check('build','pnpm',['build'])){
+ check('types','pnpm',['typecheck']);
+ check('pack','node',['tests/live-package.mjs']);
+ check('browser','node',['tests/cloud-browser.mjs']);
+}
+check('probe','node',['tests/live-aliases.mjs']);
 mkdirSync('checks',{recursive:true});writeFileSync('checks/checks.json',JSON.stringify(report));
