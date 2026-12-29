@@ -2,6 +2,36 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {liveSearch}=require('../lib/live-search.ts');
 const marketplace='Яндекс Маркет';
+test('Вставленная ссылка WB: извлекаем только артикул, соблюдаем выбор площадок',()=>{
+  const {searchEntry,markets}=require('../lib/market-links.ts');
+  const url='https://www.wildberries.ru/catalog/577312866/detail.aspx?utm_source=share&option=123#comments';
+  assert.equal(typeof searchEntry,'function');
+  assert.deepEqual(searchEntry(url,markets),{query:'577312866',sources:['Wildberries'],fromLink:true});
+  assert.deepEqual(searchEntry('https://wildberries.ru/catalog/577312866/detail.aspx/',markets),searchEntry(url,markets));
+  assert.equal(searchEntry(url,['Ozon']),null);
+  assert.deepEqual(searchEntry(' 577312866 ',markets),{query:'577312866',sources:markets,fromLink:false});
+});
+test('Ссылки на поиск пяти площадок: только фраза, без меток и номера страницы',()=>{
+  const {searchEntry,marketplaceSearch,markets}=require('../lib/market-links.ts');
+  const query='Logitech MX Master 3S + серый';
+  assert.equal(typeof searchEntry,'function');
+  for(const m of markets){
+    const link=marketplaceSearch(m,query)+'&page=7&utm_source='+'x'.repeat(250)+'#ref';
+    assert.deepEqual(searchEntry(link,markets),{query,sources:markets,fromLink:true});
+  }
+  for (const bad of [
+    'https://www.wildberries.ru.example.org/catalog/577312866/detail.aspx',
+    'https://name@wildberries.ru/catalog/577312866/detail.aspx',
+    'http://www.wildberries.ru/catalog/577312866/detail.aspx',
+    'https://www.wildberries.ru/catalog/0012/detail.aspx',
+    'https://ozon.ru/search/?text=one&text=two',
+    'https://ozon.ru/search/?text=https%3A%2F%2Fexample.org',
+    'https://ozon.ru/search/?text='+('x'.repeat(161)),
+    'https://ozon.ru/search/?text=%00',
+    'https://ozon.ru:9000/search/?text=one',
+    'https://example.org/', 'user@example.org', '//example.org/?q=1',
+  ]) assert.equal(searchEntry(bad,markets),null);
+});
 const missingShelf=()=>new Response('<title>Яндекс Маркет</title>',{headers:{'content-type':'text/html'}});
 test('Несуществующий раздел модели: ищем текст и продолжаем с правильной страницы, без смены модели',async()=>{
   const query='Logitech MX Master 3S';

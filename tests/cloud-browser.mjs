@@ -10,7 +10,7 @@ async function verify() {
     timeout:10000,
   });
   try {
-    for (const host of ['127.0.0.1:3919']) for (const query of ['«Knipex» (87–01–250)','кофемолка ручная керамическая','Logitech MX Master 3S']) {
+    for (const host of ['127.0.0.1:3919']) for (const query of ['«Knipex» (87–01–250)','Logitech MX Master 3S','577312866']) {
       const origin = 'http://'+host;
       const report = {host,query,live:[],paid:0,stage:'open'};
       const byId=new Map();
@@ -20,6 +20,7 @@ async function verify() {
       page.setDefaultTimeout(11000);
       await context.route('**/*', async r => {
         const u = new URL(r.request().url());
+        if (u.href.includes('privateCheck')||r.request().postData()?.includes('privateCheck')) {report.leak=true;return r.abort()}
         if (u.pathname === '/api/search' || u.hostname.endsWith('priceapi.ru')) {report.paid++; return r.abort()}
         if (u.origin === origin || (r.request().resourceType()==='image' && u.protocol==='https:' && /(?:^|\.)(avatars\.mds\.yandex\.(net|ru)|alicdn\.com|aliexpress-media\.com|st\.aestatic\.net|wbbasket\.ru|wb\.ru)$/.test(u.hostname))) return r.continue();
         return r.abort();
@@ -36,10 +37,12 @@ async function verify() {
         await page.goto(origin+'/', {waitUntil:'domcontentloaded'});
         report.stage='submit';
         const field=page.locator('input[aria-label="Поиск товаров"]');
-        await field.fill(query);
+        await field.fill(query==='577312866' ? 'https://www.wildberries.ru/catalog/577312866/detail.aspx?utm_source=privateCheck' : query.startsWith('Logitech') ? 'https://www.ozon.ru/search/?text='+encodeURIComponent(query)+'&utm_source=privateCheck' : query);
         await field.press('Enter');
         report.stage='offers';
         await page.locator('[data-live-pending="0"]').waitFor({timeout:30000});
+        report.queryClean=new URL(page.url()).searchParams.get('q')===query && !await page.evaluate(()=>JSON.stringify(localStorage).includes('privateCheck'));
+        report.full=await page.locator('[data-full-search]').evaluateAll((as,q)=>as.some(a=>new URL(a.href).searchParams.get('text')===q),query);
         const cards=page.locator('.product-title');
         report.count=await cards.count();
         report.direct=await page.locator('.source-pill a:visible').evaluateAll((as,q)=>as.filter(a=>[...new URL(a.href).searchParams.values()].includes(q)).length,query);
