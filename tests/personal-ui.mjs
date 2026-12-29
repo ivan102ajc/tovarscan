@@ -149,6 +149,16 @@ for (const type of [chromium, webkit]) {
       await activate(l(".access-entry"));
       await settings.waitFor();
     };
+    // Opening the optional extension must keep the actual query and not spend quota.
+    await p.goto(browse);
+    await l('[data-live-pending="0"]').waitFor();
+    await activate(button("Расширить поиск"));
+    await settings.waitFor();
+    assert.equal(await settings.getByRole("link", { name: "Регистрация" }).getAttribute("href"), "https://priceapi.ru/register");
+    assert.equal(await settings.locator('input[name=q]').inputValue(), sample.query);
+    assert.equal(await settings.locator('input[name=sources]').inputValue(), "Wildberries,Ozon");
+    assert.equal(requests.length, 0);
+    await activate(button("Закрыть настройки поиска"));
     await context.addCookies([
       {
         name: "__Host-ts-session",
@@ -301,6 +311,28 @@ for (const type of [chromium, webkit]) {
     await verifyPhoto(firstPhoto);
     await p.waitForLoadState("networkidle");
     assert.equal(requests.filter((r) => r.photo).length, photos.length);
+    // A provider outage must not remove a working public feed. Replay one
+    // existing seller record, never hit the real provider or a guest site.
+    const example = JSON.parse(readFileSync("lib/snapshot.json", "utf8"))
+      .find((item) => item.marketplace === "Ozon");
+    const replay = async (route) => {
+      if (route.request().postDataJSON().marketplace !== "Ozon") return route.abort();
+      return route.fulfill({ json: { state: "ok", more: false, items: [{ ...example, online: true }] } });
+    };
+    await context.route("**/api/live", replay);
+    await p.goto(browse);
+    await l('[data-live-pending="0"]').waitFor();
+    await l(`[data-offer="${example.id}"]`).waitFor();
+    const previous = requests.length;
+    await activate(button("Искать через PriceAPI"));
+    await l('[data-personal-pending="0"]').waitFor();
+    assert.deepEqual(requests.slice(previous).map((r) => r.marketplace), ["Wildberries"]);
+    assert.ok(await l(`[data-offer="${example.id}"]`).isVisible());
+    assert.ok(await l("[data-offer]").count() > 1);
+    await context.unroute("**/api/live", replay);
+    await p.reload();
+    await button("Искать через PriceAPI").waitFor();
+    assert.equal(requests.length, previous + 1);
     const before = requests.length;
     await openSettings();
     await activate(button("Выйти из PriceAPI"));
