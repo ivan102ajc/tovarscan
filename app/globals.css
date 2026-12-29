@@ -996,14 +996,26 @@ details[open] summary svg {
   color: var(--muted);
 }
 .source-pill a {
-  display: grid;
-  place-items: center;
-  min-width: 30px;
-  height: 30px;
-  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  min-height: 34px;
+  border-radius: 30px;
   background: var(--soft);
-  font-size: 17px;
+  font-size: 12px;
+  font-weight: 650;
 }
+.source-pill a span {
+  font-size: 15px;
+}
+.source-pill a + button {
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+}
+.source-pill a:focus-visible,
 .source-pill a:hover {
   background: var(--lime);
   color: #17201d;

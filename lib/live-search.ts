@@ -114,8 +114,12 @@ async function request(
     if (section && !offers.length && !pagination && page === 1 &&
         /<title[^>]*>\s*Яндекс\s+Маркет\s*<\/title>/iu.test(html) &&
         !/showcaptcha|smartcaptcha|captcha-container|checking your browser/i.test(html)) {
-      // Some precise shelves have no published catalog yet. Try at most one
-      // less specific shelf; the original matcher still checks every qualifier.
+      // A generated shelf may not exist. Fall back once to the submitted text
+      // for an unknown product, never after an upstream refusal or challenge.
+      if (section.freeText) {
+        const found = await request(m, q, page, get, document, undefined);
+        return { ...found, more: false, items: found.items.filter(section.matches) };
+      }
       if (section.alternate) {
         return request(m, q, page, get, document, {
           ...section, slug: section.alternate, alternate: undefined,

@@ -58,6 +58,18 @@ test('Неизвестный тип товара: проверяем множе�
     assert.ok(seen.length<=2);
   }
 });
+test('Прямая выдача: отсеиваем подмену модели и аксессуары, не сужаем обычный текст',()=>{
+  const {filterDirect}=require('../lib/live-search.ts');
+  const page={state:'ok',more:true,items:[
+    'KNIPEX 82 01 200 Плоскогубцы TwinGrip',
+    'KNIPEX 87 01 250 Cobra',
+    'Чехол для Knipex 87 01 250',
+    'Клещи KNIPEX KN-8701250',
+  ].map(title=>({title,characteristics:{}}))};
+  assert.deepEqual(filterDirect('Knipex 87 01 250',page).items,[page.items[1],page.items[3]]);
+  assert.deepEqual(filterDirect('Knipex',page),page);
+  assert.deepEqual(filterDirect('Logitech MX Master 3S',page),{...page,items:[]});
+});
 test('Сбой не является пустой выдачей: никаких повторов при отказе и проверке',async()=>{
   for(const status of [403,429,302]){
     const seen=[];

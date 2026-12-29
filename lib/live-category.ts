@@ -47,7 +47,20 @@ function plural(w:string) {
   return w.replace(/(ск|к|г|х)(?:ая|ое|ий)$/,"$1ие").replace(/(?:ый|ой|ая|ое|ую)$/, "ые");
 }
 function stem(w:string) {
-  return categoryRoot(w.replace(/(?:ыми|ими|ого|его|ому|ему|ых|их|ым|им|ом|ем)$/,e=>w.length-e.length>=4?"":e));
+  const shortened = w.replace(/(?:ыми|ими|ого|его|ому|ему|ых|их|ым|им|ом|ем)$/,e=>w.length-e.length>=4?"":e);
+  return shortened === w ? categoryRoot(w) : shortened;
+}
+// Infer only simple Russian noun + adjective names. Every result still has
+// to match the original text, and a missing shelf is not a zero-result page.
+function inferShelf(terms: string[]) {
+  if (terms.length < 2 || !terms.every(w => /^[а-я]{3,}$/.test(w))) return;
+  const adjective = (w:string) => /(?:ая|ое|ые|ие|ый|ий|ой|ую)$/.test(w);
+  const nouns = terms.filter(w => !adjective(w));
+  if (nouns.length !== 1) return;
+  const noun = nouns[0];
+  const many = noun.replace(/([бвдзлмнпрстфц])а?$/, "$1ы")
+    .replace(/([гкхжчшщ])а?$/, "$1и").replace(/[ья]$/, "и");
+  return [many, ...terms.filter(adjective).map(plural)].map(slugWord).join("-");
 }
 // Token boundaries matter: accept KN-8701250 for 87 01 250, never 8701251 or 87012500.
 function evidenceFor(p:Product){
@@ -97,7 +110,7 @@ export function liveCategory(query: string) {
   const qualifiers=extra.filter(w=>/^[а-я]{3,}$/.test(w));
   let slug=base;
   if(!base) {
-    slug=terms.map(slugWord).join("-");
+    slug=inferShelf(terms) ?? terms.map(slugWord).join("-");
   } else if (model && model!==base && /[a-z]/.test(model)) {
     let suffix=model;
     if(base==="smartfony" && /^(?:apple-)?iphone-\d/.test(model))suffix=model.replace(/^(?:apple-)?iphone-/,"");
@@ -114,7 +127,7 @@ export function liveCategory(query: string) {
   }
   if (!/^[a-z0-9][a-z0-9-]{1,125}$/.test(slug)) return;
   return {
-    slug,category,
+    slug,category,freeText:!base,
     broad:!!qualifiers.length || (!!model && !/[a-z]/.test(model)),
     // A narrow category may not exist. Fall back only if a recognizable empty
     // catalog document was returned, never follow authentication redirects.

@@ -14,8 +14,8 @@ const {readFileSync}=require('node:fs');
 report.scan=paths.filter(path=>/(?:\beval\(|child_process|(?:password|secret|api_key|token)\s*=\s*["'][^"']{6,}["']|dangerouslySetInnerHTML)/i.test(readFileSync(path,'utf8')));
 const base=check('base','pnpm',['test']);
 const tests=check('guest','pnpm',['exec','tsx','--test','tests/guest-query.cjs']);
-check('probe','pnpm',['exec','tsx','tests/cloud-read.ts']);
-if(check('build','pnpm',['build'])){
+if(base && tests)check('probe','pnpm',['exec','tsx','tests/cloud-read.ts']);
+if(base && tests && check('build','pnpm',['build'])){
  check('pkg','node',['tests/live-package.mjs']);
  check('browser','node',['tests/cloud-browser.mjs']);
 }
