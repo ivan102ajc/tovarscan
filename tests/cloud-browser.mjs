@@ -1,44 +1,99 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { chromium } from 'playwright-core';
 import binary from '@sparticuz/chromium';
-import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
-if(process.env.VERCEL_ENV!=='preview')throw Error('preview only');
-const host='https://tovarscan.vercel.app';
-const report={};
-const get=(url,opts={})=>fetch(url,{...opts,redirect:'manual',signal:AbortSignal.timeout(10000)});
-async function probe(){
-  const checks=await Promise.allSettled([
-    (async()=>{
-      const r=await get(host+'/api/priceapi',{method:'POST',headers:{Origin:host,'Sec-Fetch-Site':'same-origin'},body:new URLSearchParams({action:'login',q:'ноутбук',sources:'Wildberries,Ozon'})});
-      report.start=r.status;
-      if(r.status!==303)return;
-      const u=new URL(r.headers.get('location'));
-      report.pkce=u.origin==='https://priceapi.ru'&&u.pathname==='/oauth/authorize'&&u.searchParams.get('redirect_uri')===host+'/api/priceapi/callback'&&u.searchParams.get('code_challenge_method')==='S256'&&!u.searchParams.has('q');
-      if(!report.pkce)return;
-      const a=await get(u);report.auth=a.status;
-      if(a.status===200)report.loginForm=/type=["']password/.test(await a.text());
-      else if(a.headers.has('location')){const v=new URL(a.headers.get('location'),u);report.loginRedirect=v.origin===u.origin && v.pathname==='/login'}
-    })(),
-    (async()=>{const r=await get('https://priceapi.ru/v1/sites');report.sitesHTTP=r.status;if(!r.ok)return;const data=await r.json();const rows=Array.isArray(data)?data:data.search||data.sites;report.sites=Array.isArray(rows)?rows.filter(x=>['wildberries.ru','ozon.ru','market.yandex.ru','aliexpress.ru','megamarket.ru'].includes(x.site||x.domain||x)).map(x=>[x.site||x.domain||x,x.search??x.supports_search??null]):Object.keys(rows||{}).filter(x=>['wildberries.ru','ozon.ru','market.yandex.ru','aliexpress.ru','megamarket.ru'].includes(x));})(),
-    (async()=>{const r=await get('https://priceapi.ru/register');report.register=r.status===200&&/Зарегистрироваться/.test(await r.text());})(),
-    (async()=>{const r=await get('https://tovarscan-tovarscan.onreza.app/api/priceapi');report.other=r.status;if(r.ok)report.otherEnabled=(await r.json()).supported===true})()
-  ]);report.probes=checks.map(c=>c.status);
+const result = [];
+async function verify() {
+  binary.setGraphicsMode = false;
+  const browser = await chromium.launch({
+    executablePath: await binary.executablePath(),
+    args: binary.args.filter(x => !['--disable-web-security','--disable-site-isolation-trials','--allow-running-insecure-content'].includes(x)),
+    env: { HOME: '/tmp', TMPDIR: '/tmp', LANG: 'ru_RU.UTF-8', LD_LIBRARY_PATH:process.env.LD_LIBRARY_PATH || '', FONTCONFIG_PATH:process.env.FONTCONFIG_PATH || '' },
+    timeout:10000,
+  });
+  try {
+    for (const host of ['tovarscan.vercel.app','tovarscan-tovarscan.onreza.app']) for (const query of ['Микронаушник','микронаушники','финики','Logitech MX Master 3S','577312866']) {
+      const origin = 'https://'+host;
+      const report = {host,query,live:[],paid:0,stage:'open'};
+      const byId=new Map();
+      result.push(report);
+      const context = await browser.newContext({locale:'ru-RU',viewport:{width:390,height:844},serviceWorkers:'block'});
+      const page = await context.newPage();
+      page.setDefaultTimeout(11000);
+      await context.route('**/*', async r => {
+        const u = new URL(r.request().url());
+        if (r.request().resourceType()==='script' && u.origin===origin && query==='577312866') await new Promise(resolve=>setTimeout(resolve,300));
+        if (u.href.includes('privateCheck')||r.request().postData()?.includes('privateCheck')) {report.leak=true;return r.abort()}
+        if (u.pathname === '/api/search' || u.hostname.endsWith('priceapi.ru')) {report.paid++; return r.abort()}
+        if (u.origin === origin || u.origin==='https://tovarscan.vercel.app' || (r.request().resourceType()==='image' && u.protocol==='https:' && /(?:^|\.)(avatars\.mds\.yandex\.(net|ru)|alicdn\.com|aliexpress-media\.com|st\.aestatic\.net|wbbasket\.ru|wb\.ru)$/.test(u.hostname))) return r.continue();
+        return r.abort();
+      });
+      page.on('response', async res => {
+        if (res.url().endsWith('/api/live')) {
+          const info = res.request().postDataJSON();
+          const data = await res.json().catch(() => ({}));
+          for (const p of data.items||[]) byId.set(p.id,p.productUrl);
+          report.live.push([info.marketplace, info.page, data.state, data.reason, data.items?.length,data.items?.[0]?.title?.slice(0,95),data.items?.[0]?.images?.length]);
+        }
+      });
+      try {
+        const home=await page.goto(origin+'/', {waitUntil:'domcontentloaded',timeout:18000});
+        report.http=home.status();
+        if(!home.ok() || new URL(page.url()).origin!==origin) continue;
+        report.stage='submit';
+        const field=page.locator('input[aria-label="Поиск товаров"]');
+        await field.fill(query==='577312866' ? 'https://www.wildberries.ru/catalog/577312866/detail.aspx?utm_source=privateCheck' : query.startsWith('Logitech') ? 'https://www.ozon.ru/search/?text='+encodeURIComponent(query)+'&utm_source=privateCheck' : query);
+        await field.press('Enter');
+        report.stage='offers';
+        await page.locator('[data-live-pending="0"]').waitFor({timeout:30000});
+        report.queryClean=new URL(page.url()).searchParams.get('q')===query && !await page.evaluate(()=>JSON.stringify(localStorage).includes('privateCheck'));
+        report.full=await page.locator('[data-full-search]').evaluateAll((as,q)=>as.some(a=>new URL(a.href).searchParams.get('text')===q),query);
+        const cards=page.locator('.product-title');
+        report.count=await cards.count();
+        report.direct=await page.locator('.source-pill a:visible').evaluateAll((as,q)=>as.filter(a=>[...new URL(a.href).searchParams.values()].includes(q)).length,query);
+        report.named=await page.locator('.source-pill a:visible').evaluateAll(as=>as.filter(a=>a.innerText.includes(a.getAttribute('aria-label').replace('Открыть поиск на ',''))).length);
+        report.signin=await page.locator('dialog[open],input[type=password]:visible').count();
+        report.onlyLive=await cards.evaluateAll(links=>links.every(a=>a.getAttribute('href')?.startsWith('/product/online-')));
+        report.overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
+        if(query!=='577312866'){
+          report.stage='expand';
+          const extension=page.locator('.search-now').filter({hasText:'Расширить поиск'});
+          await extension.waitFor();
+          if(host.endsWith('onreza.app')){
+            const u=new URL(await extension.getAttribute('href'));
+            report.safe=u.origin==='https://tovarscan.vercel.app' && u.hash==='#connect' && u.pathname==='/catalog' && u.searchParams.get('q')===query && u.searchParams.get('sources')?.split(',').length===5 && [...u.searchParams.keys()].length===2;
+            if(!report.safe) continue;
+          }
+          if(query==='финики'){
+            await extension.click();
+            const dialog=page.locator('dialog[open]');
+            await dialog.getByRole('button',{name:'Войти через PriceAPI',exact:true}).waitFor();
+            report.login=new URL(page.url()).origin==='https://tovarscan.vercel.app' && await dialog.locator('input[name=q]').inputValue()===query && (await dialog.locator('input[name=sources]').inputValue()).split(',').length===5;
+            report.reg=await dialog.getByRole('link',{name:'Регистрация',exact:true}).getAttribute('href')==='https://priceapi.ru/register';
+            report.noOverflow=await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1);
+            await dialog.getByRole('button',{name:'Закрыть настройки поиска'}).click();
+            if(host.endsWith('onreza.app')){report.stage='handoff';continue}
+          }
+        }
+        if(!report.count){report.shortcuts=await page.locator('[data-search-market]:visible').count();report.stage='no-results';continue;}
+        report.title=(await cards.first().innerText()).slice(0,100);
+        report.stage='cover';
+        report.cover=await page.locator('.product-image-wrap img').first().evaluate(async el=>{await el.decode();return el.naturalWidth});
+        const href=await cards.first().getAttribute('href');
+        if (!href || !href.startsWith('/product/online-')) continue;
+        report.stage='open-detail';
+        const other=await browser.newPage({locale:'ru-RU',serviceWorkers:'block'});
+        await other.route('**/*', r=>{const u=new URL(r.request().url());if (u.pathname==='/api/search'||u.hostname.endsWith('priceapi.ru')){report.paid++;return r.abort()}return u.origin===origin || (r.request().resourceType()==='image' && u.protocol==='https:' && /(?:^|\.)(avatars\.mds\.yandex\.(net|ru)|alicdn\.com|aliexpress-media\.com|st\.aestatic\.net|wbbasket\.ru|wb\.ru)$/.test(u.hostname))?r.continue():r.abort()});
+        await other.goto(origin+href,{waitUntil:'domcontentloaded',timeout:15000});
+        await other.locator('h1').filter({hasText:report.title.slice(0,30)}).waitFor({timeout:12000});
+        const source=byId.get(new URL(href,origin).pathname.split('/').pop());
+        report.matchedID=!!source;
+        report.detail=!!source && await other.locator('a').evaluateAll((as,url)=>as.some(a=>a.href===url),source);
+        await other.close();
+        report.stage='complete';
+      } catch(e) { report.error = e.name; }
+      finally {await context.close()}
+    }
+  } finally {await browser.close()}
 }
-const test=async()=>{
-  const env={PATH:process.env.PATH,HOME:'/tmp',TMPDIR:'/tmp',LANG:'ru_RU.UTF-8',NODE_ENV:'production',TS_ONLY_OFFLINE:'1',NEXT_TELEMETRY_DISABLED:'1'};
-  const file='tests/isolated-mobile.mjs';
-  const server=spawn(process.execPath,['--require','./tests/personal-transport.cjs','node_modules/next/dist/bin/next','start','-H','127.0.0.1','-p','3221'],{stdio:'ignore',env});
-  try{
-    for(let n=0;n<45;n++){try{const r=await get('http://127.0.0.1:3221/api/priceapi');await r.body?.cancel();if(r.ok){report.fixtureReady=true;break}}catch{}await new Promise(r=>setTimeout(r,200))}
-    if(!report.fixtureReady)return;
-    binary.setGraphicsMode=false;
-    const cfg={executablePath:await binary.executablePath(),args:binary.args.filter(a=>!['--disable-web-security','--disable-site-isolation-trials','--allow-running-insecure-content'].includes(a)),timeout:12000};
-    const text=readFileSync('tests/personal-ui.mjs','utf8').replace('from "playwright"','from "playwright-core"').replace('of [chromium, webkit]', 'of [chromium]').replace('await type.launch()',`await type.launch(${JSON.stringify(cfg)})`).replace('375 : 1400','375 : 390');
-    writeFileSync(file,text,{flag:'wx'});
-    const res=spawnSync(process.execPath,[file],{encoding:'utf8',timeout:85000,env:{...env,LD_LIBRARY_PATH:process.env.LD_LIBRARY_PATH||'',FONTCONFIG_PATH:process.env.FONTCONFIG_PATH||''}});
-    report.fixtureExit=res.status;report.completed=res.stdout.includes('✓');
-    if(res.status!==0)report.failure={kind:res.stderr.match(/(TimeoutError|AssertionError|ECONNREFUSED|TypeError|SyntaxError|ERR_MODULE_NOT_FOUND|browserType.launch|ReferenceError|ERR_[A-Z_]+)/)?.[0],lines:[...res.stderr.matchAll(/isolated-mobile.mjs:(\d+)/g)].map(m=>m[1]).slice(0,6),expand:res.stderr.includes('Расширить поиск')};
-    unlinkSync(file);
-  }finally{server.kill('SIGTERM')}
-};
-try{await Promise.all([probe(),test()]);}catch(e){report.failed=e.name}
-console.log(JSON.stringify(report));
+if (process.env.VERCEL_ENV!=='preview') throw Error('Vercel preview only');
+try {await verify()} catch(e){result.push({error:e.name,stage:'start'})}
+finally {console.log(JSON.stringify(result))}
