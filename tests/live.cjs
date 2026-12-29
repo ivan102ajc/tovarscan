@@ -29,6 +29,64 @@ test("Текстовый поиск отправляет исходную мод
     }
   }
 });
+function marketPage(title, page = 1) {
+  const widgets = structuredClone(require("./fixtures/category.json"));
+  if (title) {
+    widgets["@light/AddToCartButton"]["/item/addToCartButton"].pendingCartItem.name = title;
+    widgets["@marketfront/SearchSchemaOrg"]["/searchSchemaOrg"].items[0].name = title;
+  }
+  return new Response(
+    `<noframes data-apiary="patch">${JSON.stringify({ widgets })}</noframes>` +
+      `"itemsPerPage":8,"pageCount":30,"hasNextPage":true,"page":${page},`,
+    { headers: { "content-type": "text/html" } },
+  );
+}
+
+test("Категория Маркета: каждый запрос получает свежую страницу без авторизации и архива", async () => {
+  const { liveSearch } = require("../lib/live-search.ts");
+  const seen = [];
+  const get = async (url, init) => {
+    seen.push([String(url), init]);
+    return marketPage();
+  };
+  for (const q of ["кофемашина", "Кофемашины"]) {
+    const r = await liveSearch(markets[2], q, 1, get);
+    assert.equal(r.scope, "category");
+    assert.equal(r.state, "ok");
+    assert.equal(r.items.length, 1);
+    assert.equal(r.items[0].price, 38556);
+    assert.ok(r.items[0].images.length);
+    assert.equal(r.items[0].guestSource, undefined);
+  }
+  assert.equal(seen.length, 2);
+  for (const [url, init] of seen) {
+    assert.equal(url, "https://market.yandex.ru/category/kofemashiny");
+    assert.equal(init.cache, "no-store");
+    assert.equal(init.credentials, "omit");
+    assert.equal(init.redirect, "manual");
+  }
+  assert.equal((await liveSearch(markets[2], "кофемашина", 2, get)).state, "error");
+});
+
+test("Витрина модели строится из запроса, другая модель и аксессуары не попадают в выдачу", async () => {
+  const { liveSearch } = require("../lib/live-search.ts");
+  const seen = [];
+  const search = (model, title) => liveSearch(markets[2], `Logitech MX Master ${model}`, 1, async (url) => {
+    seen.push(String(url));
+    return marketPage(title);
+  });
+  for (const model of ["3S", "4"]) {
+    const title = `Мышь беспроводная Logitech MX Master ${model}, серый`;
+    const r = await search(model, title);
+    assert.deepEqual(r.items.map((p) => p.title), [title]);
+    assert.equal(seen.at(-1), `https://market.yandex.ru/category/myshi-logitech-mx-master-${model.toLowerCase()}`);
+  }
+  for (const bad of ["Мышь Logitech MX Master 3", "Чехол для Logitech MX Master 3S", "Мышь Logitech MX Master 3SE"]) {
+    assert.deepEqual((await search("3S", bad)).items, []);
+  }
+  assert.equal(seen.length, 5);
+});
+
 test("Новый поиск той же модели снова читает площадку, страница 2 не подменяется первой", async () => {
   const { liveSearch } = require("../lib/live-search.ts");
   const widgets = require("./fixtures/category.json");
