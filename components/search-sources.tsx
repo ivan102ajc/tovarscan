@@ -58,10 +58,11 @@ export function useMarketplaceSearch(
     const abort = new AbortController();
     running.current.set(m, abort);
     const items = page > 1 ? results[m]?.items || [] : [];
+    const resume = live && page > 1 ? results[m]?.resume : undefined;
     const deadline = AbortSignal.timeout(live ? 24000 : 30000);
     update((old) => ({
       ...old,
-      [m]: { state: "loading", page, items, more: false, scope: page > 1 ? old[m]?.scope : undefined },
+      [m]: { state: "loading", page, items, more: false, resume, scope: page > 1 ? old[m]?.scope : undefined },
     }));
     let response: SourcePage;
     try {
@@ -74,6 +75,7 @@ export function useMarketplaceSearch(
           marketplace: m,
           query: q,
           page,
+          ...(resume ? { resume } : {}),
           ...(personal ? { session: access.sid } : {}),
         }),
         signal: AbortSignal.any([abort.signal, deadline]),
@@ -98,6 +100,7 @@ export function useMarketplaceSearch(
       ...old,
       [m]: {
         ...response, page, items: [...next.values()],
+        resume: response.resume ?? resume,
         scope: response.scope ?? (page > 1 ? old[m]?.scope : undefined),
       },
     }));

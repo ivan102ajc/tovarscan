@@ -97,7 +97,8 @@ function accepts(extra:string[], p:Product) {
   return true;
 }
 export function liveCategory(query: string) {
-  if (!/^[а-яёa-z0-9 -]{2,160}$/i.test(query)) return;
+  // Accept display punctuation as token boundaries, never as URL syntax.
+  if (!/^[а-яёa-z0-9 «»“”„"()‐‑‒–—−-]{2,160}$/i.test(query)) return;
   const terms=words(query);
   const text=terms.join(" ");
   if(!/[а-яa-z]/.test(text)) return;
