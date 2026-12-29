@@ -1,13 +1,12 @@
 import { liveSearch } from '../lib/live-search';
 import { liveCategory } from '../lib/live-category';
 async function probe(){
- const result=[];
- for(const q of ['кофемолка ручная керамическая','Apple Watch Ultra 2','айфон 17 про','плед мягкий','мягкий плед','шуруповерт аккумуляторный','часы']){
-  const r=await liveSearch('Яндекс Маркет',q,1);
-  const p=r.items[0];
-  result.push([q,liveCategory(q)?.slug,r.state,r.reason,r.items.length,p?.title.slice(0,83),p?.price,p?.images.length,r.more,r.nextPage]);
-  if(r.reason==='denied')break;
+ const results=[];
+ for(const q of ['Микронаушник Bluetooth','Микронаушник с микрофоном','айфон 17 про 256 гб','Шумомер Deli','Микронаушник магнитный Bluetooth','Logitech MX Master 3S']){
+  const slug=liveCategory(q)?.slug;
+  const res=await liveSearch('Яндекс Маркет',q,1);
+  results.push({q,slug,state:res.state,reason:res.reason,scope:res.scope,more:res.more,resume:res.resume,count:res.items.length,titles:res.items.slice(0,2).map(p=>p.title.slice(0,98))});
  }
- console.log(JSON.stringify(result));
+ console.log(JSON.stringify(results));
 }
-probe();
+if(process.env.VERCEL_ENV==='preview')void probe();
