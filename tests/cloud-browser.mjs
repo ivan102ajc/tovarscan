@@ -32,7 +32,7 @@ async function verify() {
       try {
         await page.goto(`https://${host}/`, {waitUntil:'domcontentloaded'});
         report.stage='submit';
-        const field=page.getByRole('textbox',{name:'Поиск товаров'}).or(page.getByRole('searchbox',{name:'Поиск товаров'})).first();
+        const field=page.locator('input[aria-label="Поиск товаров"]');
         await field.fill('Logitech MX Master 3S');
         await field.press('Enter');
         report.stage='offers';
