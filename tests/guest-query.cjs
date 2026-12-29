@@ -158,6 +158,29 @@ test('Незнакомый товар в единственном числе: о
     assert.equal(next.items.length,0);assert.equal(seen.at(-1),'/category/mikronaushniki?page=2');
   }
 });
+test('Несловарный товар с уточнением: продолжаем в общем разделе и не теряем условия',async()=>{
+  for(const [query,slug,expected,wrong] of [
+    ['Микронаушник Bluetooth','mikronaushniki','Микронаушник магнитный Bluetooth','Наушник Bluetooth'],
+    ['Магнитный микронаушник','mikronaushniki','Микронаушники магнитные','Микронаушник капсульный'],
+    ['Микронаушник с микрофоном','mikronaushniki','Микронаушник с выносным микрофоном','Микрофон для записи'],
+    ['Шумомер X42','shumomery','Шумомер X42','Шумомер X420'],
+  ]){
+    const seen=[];
+    const get=async url=>{
+      const u=new URL(url);seen.push(u.pathname+u.search);
+      if(u.pathname!=='/category/'+slug)return missingShelf();
+      const page=Number(u.searchParams.get('page')||1);
+      return listing(page===1?expected:wrong,page,page===1);
+    };
+    const first=await liveSearch(marketplace,query,1,get);
+    assert.deepEqual(first.items.map(p=>p.title),[expected],query);
+    assert.equal(first.scope,'category');assert.equal(first.more,true);
+    assert.equal(seen.length,2);assert.equal(first.resume,'general');
+    const next=await liveSearch(marketplace,query,2,get,undefined,first.resume);
+    assert.equal(next.state,'ok');assert.equal(next.items.length,0);
+    assert.equal(seen.at(-1),'/category/'+slug+'?page=2');
+  }
+});
 test('Если вычисленного раздела нет, передаём исходный запрос без исправлений',async()=>{
   const query='Микронаушник';
   const seen=[];
