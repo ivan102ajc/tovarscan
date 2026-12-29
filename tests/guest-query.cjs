@@ -141,6 +141,30 @@ test('Неизвестный тип товара: проверяем множе�
     assert.ok(seen.length<=2);
   }
 });
+test('Незнакомый товар в единственном числе: общий раздел, реальные совпадения и продолжение',async()=>{
+  for(const query of ['Микронаушник','микронаушники']){
+    const seen=[];
+    const get=async url=>{
+      const u=new URL(url);seen.push(u.pathname+u.search);
+      if(u.pathname!=='/category/mikronaushniki')return missingShelf();
+      const page=Number(u.searchParams.get('page')||1);
+      return listing(page===1?'Микронаушники беспроводные':'Наушники беспроводные',page,page===1);
+    };
+    const first=await liveSearch(marketplace,query,1,get);
+    assert.deepEqual(seen,['/category/mikronaushniki']);
+    assert.equal(first.scope,'category');assert.equal(first.items.length,1);
+    assert.equal(first.more,true);
+    const next=await liveSearch(marketplace,query,2,get,undefined,first.resume);
+    assert.equal(next.items.length,0);assert.equal(seen.at(-1),'/category/mikronaushniki?page=2');
+  }
+});
+test('Неизвестная модель и отказ вместо раздела не вызывают новых запросов',async()=>{
+  for (const [q,path] of [['Микронаушник','mikronaushniki'],['FitLink 192','fitlink-192'],['финики','finiki']]) {
+    const seen=[];
+    const result=await liveSearch(marketplace,q,1,async url=>{seen.push(new URL(url).pathname);return new Response('',{status:403})});
+    assert.equal(result.state,'error');assert.deepEqual(seen,['/category/'+path]);
+  }
+});
 test('Прямая выдача: отсеиваем подмену модели и аксессуары, не сужаем обычный текст',()=>{
   const {filterDirect}=require('../lib/live-search.ts');
   const page={state:'ok',more:true,items:[
