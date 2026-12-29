@@ -31,6 +31,22 @@ try {
   assert.ok(result.entry && result.mascot && result.add,'missing_cart_or_giraffe');
   await p.waitForFunction(()=>[...document.querySelectorAll('.promo img')].every(i=>i.complete&&i.naturalWidth>0));
   await shot('home');
+  if(cloud && !process.env.SITE && (width===1440||width===390)){
+    const picture=await l('.promo').screenshot({animations:'disabled'});
+    const visual=await p.evaluate(async bytes=>{
+      const img=new Image();img.src='data:image/png;base64,'+bytes;await img.decode();
+      const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+      canvas.width=innerWidth<600?52:105;canvas.height=innerWidth<600?16:13;
+      ctx.imageSmoothingQuality='high';ctx.drawImage(img,0,0,canvas.width,canvas.height);
+      let text='';const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+      for(let j=0;j<pixels.length;j+=4){const [r,g,b]=pixels.slice(j,j+3);
+        text+=r<115&&g<120?'#':r<155&&g<162?'+':r>245&&b<145?'Y':r>230&&g>230&&b>215?'o':b+45<r&&r>190?'*':g>r+22?' ':'.';
+        if((j+4)%(4*canvas.width)===0)text+='\n';
+      }
+      return {text,art:document.querySelector('.promo [data-giraffe]').getBoundingClientRect().width,first:document.querySelector('.product-card').getBoundingClientRect().top,price:document.querySelector('.price').getBoundingClientRect().top};
+    },picture.toString('base64'));
+    result[width]=visual;
+  }
   result.stage='presentation';
   assert.ok(await p.evaluate(()=>{const art=document.querySelector('.promo [data-giraffe]').getBoundingClientRect(),t=document.querySelector('.promo h1').getBoundingClientRect();return art.width>100 && art.height>100 && art.left>=t.right-5}),'mascot_overlap');
   await click(p.getByRole('button',{name:'На своей волне',exact:true}));
@@ -54,7 +70,26 @@ try {
   await count(1);await l('[data-cart-total]').filter({hasText:'На площадке'}).waitFor();
   await click(row(c.id).getByRole('button',{name:/Удалить/}));await p.getByText('Корзина пока пуста',{exact:true}).waitFor();await fit();
   await p.reload();await l('header input[name=q]:enabled').waitFor();assert.equal(await l('[data-cart-item]').count(),0);
-  await shot('empty');result.widths.push(width);await ctx.close();
+  await shot('empty');
+  if(width===390){
+    result.stage='size';await go('/product/wb125897525');
+    const sizes=l('.size-options button');assert.ok(await sizes.count()>=2);
+    const choice=async i=>{
+      const button=sizes.nth(i);const size=await button.innerText();await click(button);
+      await click(l('.detail-content').getByRole('button',{name:'В корзину',exact:true}));return size;
+    };
+    const one=await choice(0);await count(1);const two=await choice(1);await count(2);
+    await click(nav);await p.waitForURL('**/cart');await p.reload();await count(2);
+    assert.equal(await row('wb125897525').count(),2);
+    for(const size of [one,two])assert.equal(await row('wb125897525').filter({hasText:'Размер: '+size}).count(),1);
+    await fit();result.sizes=true;
+    result.stage='retry';
+    const block=route=>route.abort();await ctx.route('**/api/cart',block);
+    await click(row('wb125897525').first().getByRole('button',{name:/Увеличить/}));
+    await p.getByRole('button',{name:'Пересчитать'}).waitFor();
+    await ctx.unroute('**/api/cart',block);await click(p.getByRole('button',{name:'Пересчитать'}));await count(3);result.retry=true;
+  }
+  result.widths.push(width);await ctx.close();
  }
  assert.equal(result.errors+result.requests,0);result.stage='passed';
 }catch(e){result.failure=e.name;result.line=e.stack.match(/cart-ui.mjs:(\d+)/)?.[1];result.reason=e.message.match(/missing_cart_or_giraffe|overflow|mascot_overlap|^.*?Timeout|strict mode violation|intercepts pointer events/)?.[0]?.slice(0,55);process.exitCode=1}

@@ -21,7 +21,10 @@ async function verify(){
  const server=spawn(process.execPath,['--require','./tests/personal-transport.cjs','node_modules/next/dist/bin/next','start','-H','127.0.0.1','-p','3222'],{env:{PATH:process.env.PATH,NODE_ENV:'production',HOME:'/tmp',TS_ONLY_OFFLINE:'1',NEXT_TELEMETRY_DISABLED:'1'},stdio:'ignore'});
  try{
   for(let n=0;n<55;n++){try{const r=await fetch('http://127.0.0.1:3222/api/priceapi');await r.body?.cancel();if(r.ok){summary.ready=true;break}}catch{}await new Promise(r=>setTimeout(r,200))}
-  if(summary.ready)run('cart','node',['tests/cart-ui.mjs']);
+  if(summary.ready){
+   run('cart','node',['tests/cart-ui.mjs']);
+   run('shop','node',['tests/shop-smoke.mjs']);
+  }
  }finally{server.kill('SIGTERM')}
  if(summary.cart?.exit===0)run('personal','node',['tests/cloud-browser.mjs']);
 }
