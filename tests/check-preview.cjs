@@ -1,0 +1,19 @@
+const {spawnSync}=require('node:child_process');
+const {mkdirSync,writeFileSync}=require('node:fs');
+if(process.env.VERCEL_ENV!=='preview')throw Error('preview only');
+const report={sha:process.env.VERCEL_GIT_COMMIT_SHA};
+function check(key,cmd,args){
+ const r=spawnSync(cmd,args,{encoding:'utf8',timeout:145000,maxBuffer:3e6});
+ const lines=(r.stdout+'\n'+r.stderr).split('\n');
+ report[key]={exit:r.status,checks:lines.filter(line=>/^(?:not ok |✖ |[ℹ#] (?:tests|pass|fail) \d+$|(?:[.\w/-]+)\.tsx?:\d+:\d+|Type error:|Error: |\s+\d+ !== \d+)/u.test(line)).map(l=>l.slice(0,150)).slice(0,18)};
+ if(key==='probe'||key==='browser')try{report[key].data=JSON.parse(r.stdout)}catch{}
+ return r.status===0;
+}
+const base=check('base','pnpm',['test']);
+const tests=check('guest','pnpm',['exec','tsx','--test','tests/guest-query.cjs']);
+check('probe','pnpm',['exec','tsx','tests/cloud-read.ts']);
+if(base&&tests&&check('build','pnpm',['build'])){
+ check('pkg','node',['tests/live-package.mjs']);
+ check('browser','node',['tests/cloud-browser.mjs']);
+}
+mkdirSync('checks',{recursive:true});writeFileSync('checks/checks.json',JSON.stringify(report));
