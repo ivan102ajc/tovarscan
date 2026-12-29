@@ -262,11 +262,11 @@ export function searchProducts(
   const ordered = list
     .filter((p) => matches(p, parsed))
     .sort((a, b) => score(b) - score(a));
-  // For a broad category query put the best match from every marketplace first.
+  // Show the best offer from each responding store even for a precise live query.
   // Then return every other offer in relevance order. Explicit sorts never interleave.
   if (
     sort !== "relevance" ||
-    ![
+    (!ordered.some((p) => p.online) && ![
       "",
       "часы",
       "смартфон",
@@ -275,7 +275,7 @@ export function searchProducts(
       "одежда",
       "куртка",
       "наушники",
-    ].includes(q)
+    ].includes(q))
   )
     return ordered;
   const first: Product[] = [],

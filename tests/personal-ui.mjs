@@ -338,6 +338,40 @@ for (const type of [chromium, webkit]) {
     await p.reload();
     await button("Искать через PriceAPI").waitFor();
     assert.equal(requests.length, previous + 1);
+    // A temporary throttle is not a depleted balance. While both requests
+    // are pending, keep the remaining sites queued. Resume only on a click.
+    const markets = ["Wildberries", "Ozon", "Яндекс Маркет", "Мегамаркет", "AliExpress Россия"];
+    const calls = [];
+    let release, started;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const running = new Promise((resolve) => { started = resolve; });
+    const throttle = async (route) => {
+      const info = route.request().postDataJSON();
+      calls.push(info.marketplace);
+      if (calls.length === 2) started();
+      if (calls.length <= 2) {
+        await gate;
+        return route.fulfill({ json: { state: "busy", more: false, items: [] } });
+      }
+      return route.fulfill({ json: { state: "ok", more: false, items: [] } });
+    };
+    await context.route("**/api/search", throttle);
+    await p.goto(host + "/catalog?" + new URLSearchParams({ q: "проверка очереди", sources: markets.join(",") }));
+    await l('[data-live-pending="0"]').waitFor();
+    await activate(button("Искать через PriceAPI"));
+    await running;
+    release();
+    await l('[data-personal-pending="0"]').waitFor();
+    assert.equal(calls.length, 2, "Не запускать остальные площадки после ограничения частоты");
+    assert.equal(new Set(calls).size, 2);
+    assert.doesNotMatch(await l(".source-info").innerText(), /лимит исчерпан/);
+    await l(".source-info").getByText(/В очереди приостановлено: 3/).waitFor();
+    await activate(button("Повторить через PriceAPI · бесплатный лимит"));
+    await l('[data-personal-pending="0"]').waitFor();
+    assert.deepEqual(calls.slice(2).sort(), [...markets].sort());
+    await context.unroute("**/api/search", throttle);
+    await p.goto(browse);
+    await l('[data-live-pending="0"]').waitFor();
     const before = requests.length;
     await openSettings();
     await activate(button("Выйти из PriceAPI"));

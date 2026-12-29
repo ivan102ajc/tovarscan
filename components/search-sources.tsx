@@ -10,10 +10,12 @@ import { remoteQuery } from "@/lib/search";
 
 // Catalog is keyed by its URL. Guest and personal pages have separate cursors.
 type Loaded = Omit<SourcePage, "state"> & {
-  state: SourcePage["state"] | "loading";
+  state: SourcePage["state"] | "loading" | "queued";
   page: number;
 };
 type Sources = Partial<Record<Marketplace, Loaded>>;
+const blockedStates = ["auth", "plan", "limit"];
+const personalConcurrency = 2;
 function useFeed(q: string, selected: Marketplace[], mode: string, revision: number) {
   const [spent, account] = useState(0);
   const live = mode === "public";
@@ -22,8 +24,12 @@ function useFeed(q: string, selected: Marketplace[], mode: string, revision: num
   const [results, update] = useState<Sources>({});
   const [tickets, setTickets] = useState<Record<string, string>>({});
   const running = useRef(new Map<Marketplace, AbortController>());
+  const [halt, setHalt] = useState<SourcePage["state"]>();
+  const pausedNow = useRef(false);
   useEffect(() => {
     setMode(mode);
+    pausedNow.current = false;
+    setHalt(undefined);
     update({});
     account(0);
     setTickets({});
@@ -69,6 +75,11 @@ function useFeed(q: string, selected: Marketplace[], mode: string, revision: num
     }
     if (abort.signal.aborted) return;
     running.current.delete(m);
+    if (personal && [...blockedStates, "busy", "unverified"].includes(response.state)) {
+      // Stop dispatch immediately, even before React commits the response.
+      pausedNow.current = true;
+      setHalt((prev) => prev && blockedStates.includes(prev) ? prev : response.state);
+    }
     if (response.cost) account((old) => old + response.cost!);
     if (personal && response.tickets)
       setTickets((prev) => ({ ...prev, ...response.tickets }));
@@ -98,35 +109,55 @@ function useFeed(q: string, selected: Marketplace[], mode: string, revision: num
           return next;
         });
       }
-    for (const m of selected) if (!results[m]) void load(m, 1);
-  }, [selected, q, mode, loadedMode, results, live]);
+    if (halt || pausedNow.current) return;
+    for (const m of selected) {
+      if (personal && running.current.size >= personalConcurrency) break;
+      const row = results[m];
+      if (!row || row.state === "queued") void load(m, row?.page ?? 1);
+    }
+  }, [selected, q, mode, loadedMode, results, live, personal, halt]);
   const current = selected.map((m) =>
     loadedMode === mode ? results[m] : undefined,
   );
+  const deferred = (r?: Loaded) => !r || r.state === "queued";
+  const paused = halt ? selected.filter((_, i) => deferred(current[i])) : [];
   const waiting = q
-    ? current.filter((r) => !r || r.state === "loading").length
+    ? current.filter((r) => r?.state === "loading" || (!halt && deferred(r))).length
     : 0;
   const more = selected.filter((m) => results[m]?.more);
   const failed = q
     ? selected.filter((m, i) => {
         const r = current[i];
-        return r && !["loading", "ok", "partial"].includes(r.state);
+        return r && !["loading", "queued", "ok", "partial"].includes(r.state);
       })
     : [];
+  function dispatch(list: Marketplace[], next: boolean) {
+    const pageFor = (r: Loaded) => next ? r.nextPage ?? r.page + 1 : r.page;
+    if (!personal) {
+      for (const m of list) void load(m, pageFor(results[m]!));
+      return;
+    }
+    if (waiting || (halt && (next || blockedStates.includes(halt)))) return;
+    pausedNow.current = false;
+    setHalt(undefined);
+    update((old) => {
+      const out = { ...old };
+      for (const m of list) {
+        const row = old[m];
+        if (row && row.state !== "loading" && row.state !== "queued")
+          out[m] = { ...row, state: "queued", more: false, page: pageFor(row) };
+      }
+      return out;
+    });
+  }
   return {
-    current, waiting, failed, tickets, spent, more,
+    current, waiting, failed, tickets, spent, more, paused, halt,
     page: (m: Marketplace) => current[selected.indexOf(m)],
-    loadMore: () => more.forEach((m) => {
-      const result = results[m]!;
-      void load(m, result.nextPage ?? result.page + 1);
-    }),
-    retry: () =>
-      failed
-        .filter((m) =>
-          ["pending", "error", "busy", "timeout", "unverified"].includes(results[m]!.state) ||
-            (live && results[m]!.state === "limit"),
-        )
-        .forEach((m) => void load(m, results[m]!.page)),
+    loadMore: () => dispatch(more, true),
+    retry: () => dispatch(failed.filter((m) =>
+      ["pending", "error", "busy", "timeout", "unverified"].includes(results[m]!.state) ||
+        (live && results[m]!.state === "limit"),
+    ), false),
   };
 }
 export function useMarketplaceSearch(
@@ -169,7 +200,7 @@ export function useMarketplaceSearch(
     window.addEventListener("tovarscan:repeat", repeat);
     return () => window.removeEventListener("tovarscan:repeat", repeat);
   }, [access, query, selected, enabled, q]);
-  const states = extra.current.map((r) => r?.state);
+  const states = [extra.halt, ...extra.current.map((r) => r?.state)];
   const waiting = guest.waiting + extra.waiting;
   const current = selected.map((m) => {
     const primary = guest.page(m), addition = extra.page(m);
@@ -190,7 +221,8 @@ export function useMarketplaceSearch(
     refresh: () => refresh((v) => v + 1),
     status: (m: Marketplace) => {
       const r = scope.includes(m) ? extra.page(m) : guest.page(m);
-      if (!r || r.state === "loading") return "…";
+      if (extra.paused.includes(m)) return String(current[selected.indexOf(m)].length || "пауза");
+      if (!r || r.state === "loading" || r.state === "queued") return "…";
       return failed.includes(m) ? "нет ответа" : String(current[selected.indexOf(m)].length);
     },
     tickets: extra.tickets,
@@ -207,6 +239,8 @@ export function useMarketplaceSearch(
     pending: states.includes("pending"),
     partial: states.includes("partial"),
     providerFailed: extra.failed,
+    providerWaiting: extra.waiting,
+    paused: extra.paused,
     scope,
     more: guest.more,
     loadMore: guest.loadMore,
@@ -259,7 +293,7 @@ export function SourceLinks({
           ? search.live
             ? "Поиск временно недоступен"
             : "Не удалось получить ответы площадок"
-          : failed.length
+          : failed.length || search.paused.length
             ? "Ответили не все площадки"
             : partial
               ? "Часть предложений не удалось проверить"
@@ -365,6 +399,9 @@ export function SourceLinks({
               {search.busy && !search.limited && (
                 <p>Слишком много запросов. Через минуту можно повторить поиск по площадкам, которые не ответили.</p>
               )}
+              {search.paused.length > 0 && (
+                <p>В очереди приостановлено: {search.paused.length} — {search.paused.join(", ")}. Запросы ещё не отправлены.</p>
+              )}
               {search.unverified && (
                 <p>Не удалось проверить бесплатный остаток PriceAPI. Поиск по этим площадкам через PriceAPI не запущен.</p>
               )}
@@ -399,11 +436,11 @@ export function SourceLinks({
               {search.live && showEmpty && (
                 <p>Открыть этот запрос прямо на площадке:</p>
               )}
-              {failed.length > 0 && (!search.live || !showEmpty) && (
+              {(failed.length > 0 || search.paused.length > 0) && (!search.live || !showEmpty) && (
                 <p>
-                  {search.photoSession && "PriceAPI · "}Нет ответа: {failed.join(", ")}.{" "}
-                  {!search.expired && !search.blocked && !search.limited && (
-                    <button onClick={retry}>
+                  {failed.length > 0 && <>{search.photoSession && "PriceAPI · "}Нет ответа: {failed.join(", ")}.{" "}</>}
+                  {!search.providerWaiting && !search.expired && !search.blocked && !search.limited && (
+                    <button type="button" onClick={retry}>
                       {search.photoSession ? "Повторить через PriceAPI · бесплатный лимит" : "Повторить поиск"}
                     </button>
                   )}

@@ -14,7 +14,11 @@ const aliases = new Map(Object.entries({
   кроссы: "кроссовки", пс5: "playstation 5", ps5: "playstation 5", ps4: "playstation 4",
 }));
 function words(value: string) {
-  return (value.toLowerCase().replaceAll("ё", "е").match(/[а-яa-z0-9]+/g) || [])
+  // Keep the number attached to its unit, not to an adjacent model number.
+  const normal = value.toLowerCase().replaceAll("ё", "е")
+    .replace(/(^|[^а-яa-z0-9])(\d+)\s*(гб|gb|тб|tb)(?![а-яa-z0-9])/g,
+      (_, left, size, unit) => left + size + (unit === "гб" || unit === "gb" ? "gb" : "tb"));
+  return (normal.match(/[а-яa-z0-9]+/g) || [])
     .flatMap(w => (aliases.get(w) ?? w).split(" "));
 }
 const families: [RegExp, string][] = [
@@ -54,7 +58,7 @@ function stem(w:string) {
 // no adjective to disambiguate it, so limit inference to regular suffixes.
 function inferShelf(terms: string[]) {
   if (!terms.every(w => /^[а-я]{3,}$/.test(w))) return;
-  if (terms.length === 1 && !/^[а-я]{2,}(?:ник|чик|щик|тель|метр|атор|скоп|фон|илка|алка|ница)$/.test(terms[0])) return;
+  if (terms.length === 1 && !/^[а-я]{2,}(?:ник|чик|щик|тель|метр|омер|атор|скоп|фон|илка|алка|ница)$/.test(terms[0])) return;
   const adjective = (w:string) => /(?:ая|ое|ые|ие|ый|ий|ой|ую)$/.test(w);
   const nouns = terms.filter(w => !adjective(w));
   if (nouns.length !== 1) return;
@@ -104,15 +108,24 @@ export function liveCategory(query: string) {
   const text=terms.join(" ");
   if(!/[а-яa-z]/.test(text)) return;
   const kind=kinds.find(([, , pattern])=>pattern.test(text));
-  const base=kind?.[0] || resolveSection(text) || categoryFor(text) || families.find(([pattern])=>pattern.test(text))?.[1] || "";
+  // A feature after «с» can itself be a catalog entry (e.g. «с микрофоном»).
+  // Prefer the product noun and still require the feature on every offer.
+  const withFeature=terms.findIndex(w => w==="с" || w==="со");
+  const subject=withFeature>0 ? terms.slice(0,withFeature) : terms;
+  const head=subject.join(" ");
+  const noun=subject.find(w => inferShelf([w]));
+  const inferred=noun && terms.length>1 ? inferShelf([noun]) : undefined;
+  const base=kind?.[0] || resolveSection(head) || categoryFor(head) || families.find(([pattern])=>pattern.test(head))?.[1] ||
+    (!inferred && withFeature>0 ? resolveSection(text) || categoryFor(text) : "") || "";
   const category=kind?.[1] || sectionName(base) || (base==="umnyye-chasy"?"Смарт-часы":"");
   const roots=new Set(words(category).map(categoryRoot));
-  const extra=terms.filter(w=>!roots.has(categoryRoot(w)) && !["для","с","и","в","на","из"].includes(w));
-  const model=extra.filter(w=>/^[a-z0-9]+$/.test(w)).join("-");
+  const extra=terms.filter(w=>!roots.has(categoryRoot(w)) && !["для","с","со","и","в","на","из"].includes(w));
+  const capacity=(w:string)=>/^\d+(?:gb|tb)$/.test(w);
+  const model=extra.filter(w=>/^[a-z0-9]+$/.test(w) && !capacity(w)).join("-");
   const qualifiers=extra.filter(w=>/^[а-я]{3,}$/.test(w));
   let slug=base;
   if(!base) {
-    slug=inferShelf(terms) ?? terms.map(slugWord).join("-");
+    slug=inferShelf(terms) ?? terms.map(w=>w===noun && inferred ? inferred : slugWord(w)).join("-");
   } else if (model && model!==base && /[a-z]/.test(model)) {
     let suffix=model;
     if(base==="smartfony" && /^(?:apple-)?iphone-\d/.test(model))suffix=model.replace(/^(?:apple-)?iphone-/,"");
@@ -130,10 +143,11 @@ export function liveCategory(query: string) {
   if (!/^[a-z0-9][a-z0-9-]{1,125}$/.test(slug)) return;
   return {
     slug,category,freeText:!base,
-    broad:!!qualifiers.length || (!!model && !/[a-z]/.test(model)),
+    broad:!!qualifiers.length || extra.some(capacity) || (!!model && !/[a-z]/.test(model)),
     // A narrow category may not exist. Fall back only if a recognizable empty
     // catalog document was returned, never follow authentication redirects.
-    alternate:base && slug!==base && !/[a-z]/.test(model) ? base : undefined,
+    alternate:base ? (slug!==base && !/[a-z]/.test(model) ? base : undefined)
+      : inferred!==slug ? inferred : undefined,
     matches(p:Product){
       const title=words(p.title);
       if(model && /^(чехол|накладка|пленка|стекло|ремешок|кабель|футляр|амбушюры|ножки|коврик|адаптер|аккумулятор) /.test(title.join(" ")) && !terms.includes(title[0]))return false;

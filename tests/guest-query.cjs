@@ -158,6 +158,38 @@ test('Незнакомый товар в единственном числе: о
     assert.equal(next.items.length,0);assert.equal(seen.at(-1),'/category/mikronaushniki?page=2');
   }
 });
+test('Память — уточнение модели, а не часть названия раздела: GB и ГБ должны совпасть',async()=>{
+  const query='айфон 17 про 256 гб';
+  for(const [name,n] of [['Apple iPhone 17 Pro 256GB',1],['iPhone 17 Pro 256 ГБ',1],['iPhone 17 Pro 512GB',0],['iPhone 17 Pro 1256 ГБ',0],['Чехол для iPhone 17 Pro 256 ГБ',0]]){
+    const seen=[];
+    const page=await liveSearch(marketplace,query,1,async url=>{const path=new URL(url).pathname;seen.push(path);return path==='/category/smartfony-17-pro'?listing(name):missingShelf()});
+    assert.equal(page.items.length,n,name);
+    assert.deepEqual(seen,['/category/smartfony-17-pro']);
+  }
+});
+test('Несловарный товар с уточнением: продолжаем в общем разделе и не теряем условия',async()=>{
+  for(const [query,slug,expected,wrong] of [
+    ['Микронаушник Bluetooth','mikronaushniki','Микронаушник магнитный Bluetooth','Наушник Bluetooth'],
+    ['Магнитный микронаушник','mikronaushniki','Микронаушники магнитные','Микронаушник капсульный'],
+    ['Микронаушник с микрофоном','mikronaushniki','Микронаушник с выносным микрофоном','Микрофон для записи'],
+    ['Шумомер X42','shumomery','Шумомер X42','Шумомер X420'],
+  ]){
+    const seen=[];
+    const get=async url=>{
+      const u=new URL(url);seen.push(u.pathname+u.search);
+      if(u.pathname!=='/category/'+slug)return missingShelf();
+      const page=Number(u.searchParams.get('page')||1);
+      return listing(page===1?expected:wrong,page,page===1);
+    };
+    const first=await liveSearch(marketplace,query,1,get);
+    assert.deepEqual(first.items.map(p=>p.title),[expected],query);
+    assert.equal(first.scope,'category');assert.equal(first.more,true);
+    assert.equal(seen.length,2);assert.equal(first.resume,'general');
+    const next=await liveSearch(marketplace,query,2,get,undefined,first.resume);
+    assert.equal(next.state,'ok');assert.equal(next.items.length,0);
+    assert.equal(seen.at(-1),'/category/'+slug+'?page=2');
+  }
+});
 test('Если вычисленного раздела нет, передаём исходный запрос без исправлений',async()=>{
   const query='Микронаушник';
   const seen=[];
@@ -174,6 +206,37 @@ test('Неизвестная модель и отказ вместо разде�
     const result=await liveSearch(marketplace,q,1,async url=>{seen.push(new URL(url).pathname);return new Response('',{status:403})});
     assert.equal(result.state,'error');assert.deepEqual(seen,['/category/'+path]);
   }
+});
+test('Если оба вычисленных раздела отсутствуют, не теряем исходный запрос и страницу',async()=>{
+  const query='Микронаушник Bluetooth';
+  const seen=[];
+  const get=async url=>{
+    const u=new URL(url);seen.push(u);
+    if(u.pathname!=='/search')return missingShelf();
+    assert.equal(u.searchParams.get('text'),query);
+    const page=Number(u.searchParams.get('page')||1);
+    return listing('Микронаушник Bluetooth',page,page===1);
+  };
+  const first=await liveSearch(marketplace,query,1,get);
+  assert.equal(first.resume,'text');assert.equal(first.items.length,1);
+  const second=await liveSearch(marketplace,query,2,get,undefined,first.resume);
+  assert.equal(second.items.length,1);assert.equal(seen.at(-1).searchParams.get('page'),'2');
+  assert.equal(seen.length,4);
+  for(const status of [302,403,429]){
+    let calls=0;
+    const result=await liveSearch(marketplace,query,1,async()=>++calls===1?missingShelf():new Response('',{status}));
+    assert.equal(calls,2);assert.equal(result.state,'error');
+  }
+});
+test('Каждая площадка видна сразу даже по точной модели, сортировка по цене и отдельные предложения сохранены',()=>{
+  const {searchProducts}=require('../lib/search.ts');
+  const {markets}=require('../lib/market-links.ts');
+  const query='Logitech MX Master 3S';
+  const rows=markets.flatMap((marketplace,i)=>[0,1,2].map(n=>({marketplace,id:`${i}-${n}`,online:true,price:200+i*10+n,title:query,characteristics:{}})));
+  const results=searchProducts(rows,query);
+  assert.deepEqual(results.slice(0,markets.length).map(p=>p.marketplace),markets);
+  assert.equal(new Set(results.map(p=>p.id)).size,rows.length);
+  assert.deepEqual(searchProducts([...rows].reverse(),query,'cheap'),rows);
 });
 test('Прямая выдача: отсеиваем подмену модели и аксессуары, не сужаем обычный текст',()=>{
   const {filterDirect}=require('../lib/live-search.ts');
