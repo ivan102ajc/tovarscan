@@ -50,10 +50,11 @@ function stem(w:string) {
   const shortened = w.replace(/(?:ыми|ими|ого|его|ому|ему|ых|их|ым|им|ом|ем)$/,e=>w.length-e.length>=4?"":e);
   return shortened === w ? categoryRoot(w) : shortened;
 }
-// Infer only simple Russian noun + adjective names. Every result still has
-// to match the original text, and a missing shelf is not a zero-result page.
+// Infer a public section, never rewrite the shopper's text. A lone noun has
+// no adjective to disambiguate it, so limit inference to regular suffixes.
 function inferShelf(terms: string[]) {
-  if (terms.length < 2 || !terms.every(w => /^[а-я]{3,}$/.test(w))) return;
+  if (!terms.every(w => /^[а-я]{3,}$/.test(w))) return;
+  if (terms.length === 1 && !/^[а-я]{2,}(?:ник|чик|щик|тель|метр|атор|скоп|фон|илка|алка|ница)$/.test(terms[0])) return;
   const adjective = (w:string) => /(?:ая|ое|ые|ие|ый|ий|ой|ую)$/.test(w);
   const nouns = terms.filter(w => !adjective(w));
   if (nouns.length !== 1) return;
