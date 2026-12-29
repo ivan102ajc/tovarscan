@@ -158,6 +158,16 @@ test('Незнакомый товар в единственном числе: о
     assert.equal(next.items.length,0);assert.equal(seen.at(-1),'/category/mikronaushniki?page=2');
   }
 });
+test('Если вычисленного раздела нет, передаём исходный запрос без исправлений',async()=>{
+  const query='Микронаушник';
+  const seen=[];
+  const result=await liveSearch(marketplace,query,1,async url=>{
+    const u=new URL(url);seen.push(u);
+    return u.pathname==='/search'?listing('Микронаушник Bluetooth'):missingShelf();
+  });
+  assert.deepEqual(seen.map(u=>u.pathname),['/category/mikronaushniki','/search']);
+  assert.equal(seen[1].searchParams.get('text'),query);assert.equal(result.items.length,1);
+});
 test('Неизвестная модель и отказ вместо раздела не вызывают новых запросов',async()=>{
   for (const [q,path] of [['Микронаушник','mikronaushniki'],['FitLink 192','fitlink-192'],['финики','finiki']]) {
     const seen=[];
