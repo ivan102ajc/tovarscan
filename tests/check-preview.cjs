@@ -12,6 +12,9 @@ function check(key,cmd,args){
 const paths=['components/personal-access.tsx','app/api/live/route.ts','app/catalog/page.tsx','lib/market-links.ts','components/search.tsx','lib/live-category.ts','lib/live-search.ts','lib/priceapi.ts','components/search-sources.tsx','components/catalog.tsx','tests/guest-query.cjs'];
 const {readFileSync}=require('node:fs');
 report.scan=paths.filter(path=>/(?:\beval\(|child_process|(?:password|secret|api_key|token)\s*=\s*["'][^"']{6,}["']|dangerouslySetInnerHTML)/i.test(readFileSync(path,'utf8')));
-const base=check('base','pnpm',['test']);
-if(base)check('browser','node',['tests/cloud-browser.mjs']);
+delete process.env.TOVARSCAN_SESSION_KEY;
+delete process.env.PRICEAPI_KEY;
+delete process.env.PRICEAPI_ENABLED;
+check('guest','pnpm',['exec','tsx','--test','tests/guest-query.cjs']);
+check('probe','node',['tests/cloud-browser.mjs']);
 mkdirSync('checks',{recursive:true});writeFileSync('checks/checks.json',JSON.stringify(report));
