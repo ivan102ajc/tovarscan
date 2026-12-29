@@ -200,9 +200,75 @@ test("Даже после успешного поиска повторно пр�
   delete account.requests_left;
   assert.equal(
     (await send(sid, cookie, "Wildberries", example.query, 2)).state,
-    "limit",
+    "unverified",
   );
+  account.requests_left = 12;
+  account.active = false;
+  assert.equal((await send(sid, cookie, "Wildberries", example.query, 2)).state, "plan");
   assert.equal(log.filter((v) => v.name === "search_products").length, 1);
+});
+
+test("Остаток: только своя сессия, без поиска, фото и раскрытия аккаунта", async (t) => {
+  const log = [], account = {
+    plan: "trial", active: true, paid_until: null, requests_left: 37,
+    email: "private@example.invalid",
+  };
+  t.mock.method(globalThis, "fetch", require("./mcp-fixture.cjs").handler(log, account));
+  const { POST } = require("../app/api/priceapi/balance/route.ts");
+  const cookie = await grant();
+  const { sid } = await (await require("../app/api/priceapi/route.ts").GET(
+    new Request(root, { headers: { cookie } }),
+  )).json();
+  const check = (headers = {}) => POST(new Request(root + "/balance", {
+    method: "POST",
+    headers: { origin: host, cookie, "x-tovarscan-session": sid, ...headers },
+  }));
+  for (const bad of [{ origin: "https://example.org" }, { "sec-fetch-site": "cross-site" },
+    { cookie: "" }, { "x-tovarscan-session": "other" }])
+    assert.ok((await check(bad)).status >= 400);
+  assert.equal(log.length, 0);
+  for (const [left, state] of [[37, "ok"], [0, "limit"], [-1, "unverified"], [null, "unverified"]]) {
+    account.requests_left = left;
+    const res = await check();
+    assert.match(res.headers.get("cache-control"), /no-store/);
+    assert.deepEqual(await res.json(), left >= 0 && left !== null ? { state, remaining: left } : { state });
+  }
+  account.plan = "paid";
+  account.requests_left = 77;
+  assert.deepEqual(await (await check()).json(), { state: "plan" });
+  assert.deepEqual(log.filter((v) => v.name).map((v) => v.name), Array(5).fill("get_account"));
+});
+
+test("При положительном остатке временные ограничения не означают исчерпание квоты", async (t) => {
+  const fixture = require("./mcp-fixture.cjs").handler([], {
+    plan: "free", active: true, paid_until: null, requests_left: 37,
+  });
+  let fault, searches = 0;
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    if (String(url) === "https://priceapi.ru/mcp" && opts?.method === "POST") {
+      const { id, params } = JSON.parse(opts.body);
+      if (params?.name === "search_products") {
+        searches++;
+        if (typeof fault === "number") return new Response(null, { status: fault });
+        const body = fault === "pending" ? { status: "pending" } : { error: { code: fault } };
+        return Response.json({ jsonrpc: "2.0", id, result: {
+          isError: fault !== "pending", content: [{ type: "text", text: JSON.stringify(body) }],
+        } });
+      }
+    }
+    return fixture(url, opts);
+  });
+  const cookie = await grant();
+  const { sid } = await (await require("../app/api/priceapi/route.ts").GET(
+    new Request(root, { headers: { cookie } }),
+  )).json();
+  for (const [code, state] of [["rate_limited", "busy"], [429, "busy"], ["quota_exceeded", "limit"],
+    ["no_subscription", "plan"], ["invalid_key", "auth"], ["pending", "pending"], ["no_answer", "timeout"]]) {
+    fault = code;
+    const before = searches;
+    assert.equal((await send(sid, cookie)).state, state, String(code));
+    assert.equal(searches, before + 1);
+  }
 });
 
 test("Фото: только найденный товар в своей сессии, контроль бесплатного лимита, повтор без расходов", async (t) => {

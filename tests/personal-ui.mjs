@@ -200,6 +200,8 @@ for (const type of [chromium, webkit]) {
     assert.equal(await l(".access-entry").innerText(), "Мой PriceAPI");
     assert.equal(await p.getByRole("link", { name: "Регистрация" }).count(), 0);
     assert.ok(await button("Выйти из PriceAPI").isVisible());
+    await settings.getByText(/Остаток бесплатного лимита: 100/).waitFor();
+    assert.equal(requests.length, 0);
     await activate(button("Закрыть настройки поиска"));
     await p.goto(browse);
     await button("Искать через PriceAPI").waitFor();
