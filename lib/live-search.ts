@@ -145,6 +145,18 @@ async function request(
   }
   return parseList(m, html);
 }
+// Some stores echo the query but send other model numbers in the same feed.
+// Keep general searches broad. Do not remove a product resolved by WB article.
+export function filterDirect(q: string, data: SourcePage): SourcePage {
+  if (data.state !== "ok" || !data.items.length || !/[a-z]/i.test(q) || !/\d/.test(q))
+    return data;
+  const model = liveCategory(q);
+  if (!model) return data;
+  return {
+    ...data,
+    items: data.items.filter(p => p.guestSource?.startsWith("wb-") || model.matches(p)),
+  };
+}
 // Requests do not share cookies, quota, results or fallback data with PriceAPI.
 export async function liveSearch(
   m: Marketplace,
@@ -158,6 +170,7 @@ export async function liveSearch(
     const section = m === "Яндекс Маркет" ? liveCategory(q) : undefined;
     let cursor = page;
     let data = await request(m, q, cursor, get, document, section);
+    if (m !== "Яндекс Маркет") data = filterDirect(q, data);
     // A public category is paged before applying e.g. colour, material or size.
     // Only advance after a real, parsed page, never after denial or challenge.
     while (

@@ -13,6 +13,7 @@ async function verify() {
     for (const host of ['127.0.0.1:3919']) for (const query of ['Knipex 87 01 250','кофемолка ручная керамическая','Logitech MX Master 3S']) {
       const origin = 'http://'+host;
       const report = {host,query,live:[],paid:0,stage:'open'};
+      const byId=new Map();
       result.push(report);
       const context = await browser.newContext({locale:'ru-RU',viewport:{width:390,height:844},serviceWorkers:'block'});
       const page = await context.newPage();
@@ -20,13 +21,14 @@ async function verify() {
       await context.route('**/*', async r => {
         const u = new URL(r.request().url());
         if (u.pathname === '/api/search' || u.hostname.endsWith('priceapi.ru')) {report.paid++; return r.abort()}
-        if (u.origin === origin || ['avatars.mds.yandex.net','avatars.mds.yandex.ru'].includes(u.hostname)) return r.continue();
+        if (u.origin === origin || (r.request().resourceType()==='image' && u.protocol==='https:' && /(?:^|\.)(avatars\.mds\.yandex\.(net|ru)|alicdn\.com|aliexpress-media\.com|st\.aestatic\.net|wbbasket\.ru|wb\.ru)$/.test(u.hostname))) return r.continue();
         return r.abort();
       });
       page.on('response', async res => {
         if (res.url().endsWith('/api/live')) {
           const info = res.request().postDataJSON();
           const data = await res.json().catch(() => ({}));
+          for (const p of data.items||[]) byId.set(p.id,p.productUrl);
           report.live.push([info.marketplace, info.page, data.state, data.reason, data.items?.length,data.items?.[0]?.title?.slice(0,95),data.items?.[0]?.images?.length]);
         }
       });
@@ -56,7 +58,8 @@ async function verify() {
         await other.route('**/*', r=>{const u=new URL(r.request().url());if (u.pathname==='/api/search'||u.hostname.endsWith('priceapi.ru')){report.paid++;return r.abort()}return u.origin===origin || u.hostname==='avatars.mds.yandex.net'?r.continue():r.abort()});
         await other.goto(origin+href,{waitUntil:'domcontentloaded',timeout:15000});
         await other.locator('h1').filter({hasText:report.title.slice(0,30)}).waitFor({timeout:12000});
-        report.detail=await other.locator('a[href^="https://market.yandex.ru/card/"]').count()>0;
+        const source=byId.get(href.split('?')[0].split('/').pop());
+        report.detail=!!source && await other.locator('a').evaluateAll((as,url)=>as.some(a=>a.href===url),source);
         await other.close();
         report.stage='complete';
       } catch(e) { report.error = e.name; }
