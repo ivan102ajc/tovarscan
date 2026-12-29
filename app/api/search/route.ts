@@ -68,7 +68,7 @@ export async function POST(request: Request) {
       typeof q !== "string" ||
       !q.trim() ||
       q.length > 160 ||
-      /[^@-^_]/.test(q) ||
+      /[\x00-\x1f]/.test(q) ||
       !Number.isInteger(page) ||
       page < 1 ||
       page > 50
