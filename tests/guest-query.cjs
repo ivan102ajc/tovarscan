@@ -2,6 +2,57 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {liveSearch}=require('../lib/live-search.ts');
 const marketplace='Яндекс Маркет';
+const missingShelf=()=>new Response('<title>Яндекс Маркет</title>',{headers:{'content-type':'text/html'}});
+test('Несуществующий раздел модели: ищем текст и продолжаем с правильной страницы, без смены модели',async()=>{
+  const query='Logitech MX Master 3S';
+  const seen=[];
+  const get=async url=>{
+    const u=new URL(url);seen.push(u);
+    if(u.pathname!=='/search')return missingShelf();
+    const page=Number(u.searchParams.get('page')||1);
+    return listing(page===2?'Мышь Logitech MX Master 3SE':'Мышь Logitech MX Master 3S',page,true);
+  };
+  const first=await liveSearch(marketplace,query,1,get);
+  assert.equal(first.items.length,1);
+  assert.equal(first.more,true);assert.equal(first.resume,'text');
+  const second=await liveSearch(marketplace,query,2,get,undefined,first.resume);
+  assert.equal(second.state,'ok');assert.equal(second.items.length,0);
+  assert.equal(second.more,true);assert.equal(second.resume,'text');
+  assert.deepEqual(seen.map(u=>u.pathname),['/category/myshi-logitech-mx-master-3s','/search','/search']);
+  assert.ok(seen.slice(1).every(u=>u.searchParams.get('text')===query));
+  assert.equal(seen.at(-1).searchParams.get('page'),'2');
+});
+test('Фильтр по характеристике сохраняется на следующей странице общего раздела',async()=>{
+  const query='кофемолка ручная';
+  const seen=[];
+  const get=async url=>{
+    const u=new URL(url);seen.push(u.pathname);
+    if(u.pathname!=='/category/kofemolki')return missingShelf();
+    const page=Number(u.searchParams.get('page')||1);
+    return listing(page===2?'Кофемолка электрическая':'Кофемолка ручная',page,page===1);
+  };
+  const first=await liveSearch(marketplace,query,1,get);
+  assert.equal(first.items.length,1);assert.equal(first.more,true);assert.equal(first.resume,'general');
+  const next=await liveSearch(marketplace,query,2,get,undefined,first.resume);
+  assert.equal(next.state,'ok');assert.equal(next.items.length,0);assert.equal(next.more,false);
+  assert.equal(seen.length,3);assert.equal(seen[2],'/category/kofemolki');
+});
+test('Скобки, кавычки и длинные тире не ломают точный поиск артикула',async()=>{
+  const seen=[];
+  for(const name of ['Клещи Knipex KN-8701250','Клещи Knipex KN-8701251']){
+    const r=await liveSearch(marketplace,'«Knipex» (87–01–250)',1,async url=>{seen.push(new URL(url).pathname);return listing(name)});
+    assert.equal(r.items.length,name.endsWith('250')?1:0);
+  }
+  assert.deepEqual(seen,['/category/knipex-87-01-250','/category/knipex-87-01-250']);
+});
+test('Продолжение не принимает URL, подмену источника или номер первой страницы',async()=>{
+  const {POST}=require('../app/api/live/route.ts');
+  const origin='https://tovarscan.vercel.app';
+  for(const patch of [{resume:'https://example.org/'},{resume:'general',marketplace:'Ozon'},{resume:'text',page:1},{resume:'text',session:'x'}]){
+    const result=await POST(new Request(origin+'/api/live',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({marketplace,query:'кофемолка ручная',page:2,...patch})}));
+    assert.equal(result.status,400);
+  }
+});
 function listing(name,page=1,more=false){
   const widgets=structuredClone(require('./fixtures/category.json'));
   widgets['@light/AddToCartButton']['/item/addToCartButton'].pendingCartItem.name=name;

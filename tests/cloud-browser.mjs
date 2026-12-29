@@ -10,8 +10,8 @@ async function verify() {
     timeout:10000,
   });
   try {
-    for (const host of ['tovarscan.vercel.app','tovarscan-tovarscan.onreza.app']) for (const query of ['Knipex 87 01 250','кофемолка ручная керамическая','Logitech MX Master 3S','577312866']) {
-      const origin = 'https://'+host;
+    for (const host of ['127.0.0.1:3919']) for (const query of ['«Knipex» (87–01–250)','кофемолка ручная керамическая','Logitech MX Master 3S']) {
+      const origin = 'http://'+host;
       const report = {host,query,live:[],paid:0,stage:'open'};
       const byId=new Map();
       result.push(report);
@@ -33,17 +33,11 @@ async function verify() {
         }
       });
       try {
-        const home=await page.goto(origin+'/', {waitUntil:'domcontentloaded',timeout:18000});
-        report.http=home.status();
-        if(!home.ok() || new URL(page.url()).origin!==origin) continue;
+        await page.goto(origin+'/', {waitUntil:'domcontentloaded'});
         report.stage='submit';
-        if (query==='577312866') {
-          await page.goto(origin+'/catalog?q=577312866&sources=Wildberries',{waitUntil:'domcontentloaded'});
-        } else {
-          const field=page.locator('input[aria-label="Поиск товаров"]');
-          await field.fill(query);
-          await field.press('Enter');
-        }
+        const field=page.locator('input[aria-label="Поиск товаров"]');
+        await field.fill(query);
+        await field.press('Enter');
         report.stage='offers';
         await page.locator('[data-live-pending="0"]').waitFor({timeout:30000});
         const cards=page.locator('.product-title');
@@ -61,11 +55,10 @@ async function verify() {
         if (!href || !href.startsWith('/product/online-')) continue;
         report.stage='open-detail';
         const other=await browser.newPage({locale:'ru-RU',serviceWorkers:'block'});
-        await other.route('**/*', r=>{const u=new URL(r.request().url());if (u.pathname==='/api/search'||u.hostname.endsWith('priceapi.ru')){report.paid++;return r.abort()}return u.origin===origin || (r.request().resourceType()==='image' && u.protocol==='https:' && /(?:^|\.)(avatars\.mds\.yandex\.(net|ru)|alicdn\.com|aliexpress-media\.com|st\.aestatic\.net|wbbasket\.ru|wb\.ru)$/.test(u.hostname))?r.continue():r.abort()});
+        await other.route('**/*', r=>{const u=new URL(r.request().url());if (u.pathname==='/api/search'||u.hostname.endsWith('priceapi.ru')){report.paid++;return r.abort()}return u.origin===origin || u.hostname==='avatars.mds.yandex.net'?r.continue():r.abort()});
         await other.goto(origin+href,{waitUntil:'domcontentloaded',timeout:15000});
         await other.locator('h1').filter({hasText:report.title.slice(0,30)}).waitFor({timeout:12000});
         const source=byId.get(new URL(href,origin).pathname.split('/').pop());
-        report.matchedID=!!source;
         report.detail=!!source && await other.locator('a').evaluateAll((as,url)=>as.some(a=>a.href===url),source);
         await other.close();
         report.stage='complete';
@@ -74,6 +67,14 @@ async function verify() {
     }
   } finally {await browser.close()}
 }
+import { spawn } from 'node:child_process';
 if (process.env.VERCEL_ENV!=='preview') throw Error('Vercel preview only');
-try {await verify()} catch(e){result.push({error:e.name,stage:'start'})}
-finally {console.log(JSON.stringify(result))}
+const server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','-H','127.0.0.1','-p','3919'],{stdio:'ignore',env:{...process.env,PRICEAPI_ENABLED:'0',PRICEAPI_KEY:''}});
+try {
+  for(let n=0;n<40;n++){
+    try {const r=await fetch('http://127.0.0.1:3919/');await r.body?.cancel();if(r.ok)break;}catch{}
+    await new Promise(resolve=>setTimeout(resolve,200));
+  }
+  await verify();
+} catch(e){result.push({error:e.name,stage:'start'})}
+finally {server.kill('SIGTERM');console.log(JSON.stringify(result));}
