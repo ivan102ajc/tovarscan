@@ -1,20 +1,28 @@
-const {spawnSync}=require('node:child_process');
-const {mkdirSync,writeFileSync}=require('node:fs');
+const {spawnSync,spawn}=require('node:child_process');
+const {readFileSync,writeFileSync,mkdirSync,existsSync}=require('node:fs');
 if(process.env.VERCEL_ENV!=='preview')throw Error('preview only');
-const report={sha:process.env.VERCEL_GIT_COMMIT_SHA};
-function check(key,cmd,args){
- const r=spawnSync(cmd,args,{encoding:'utf8',timeout:340000,maxBuffer:3e6});
+const summary={sha:process.env.VERCEL_GIT_COMMIT_SHA};
+mkdirSync('checks',{recursive:true});
+for(const k of ['PRICEAPI_ENABLED','PRICEAPI_KEY','TOVARSCAN_SESSION_KEY','SITE'])delete process.env[k];
+function run(key,cmd,args,site){
+ const r=spawnSync(cmd,args,{encoding:'utf8',timeout:160000,maxBuffer:5000000,env:{...process.env,...(site?{SITE:site}:{})}});
  const lines=(r.stdout+'\n'+r.stderr).split('\n');
- report[key]={exit:r.status,checks:lines.filter(line=>/^(?:not ok |✖ |[ℹ#] (?:tests|pass|fail) \d+$|(?:[.\w/-]+)\.tsx?:\d+:\d+|Type error:|Error: |\s+\d+ !== \d+)/u.test(line)).map(l=>l.slice(0,150)).slice(0,18)};
- if(key==='probe'||key==='browser')try{report[key].data=JSON.parse(r.stdout)}catch{}
+ summary[key]={exit:r.status,checks:lines.filter(line=>/^(?:not ok |✖ |[ℹ#] (?:tests|pass|fail) \d+$|(?:[.\w/-]+)\.tsx?:\d+:\d+|Type error:|Error: |\s+\d+ !== \d+|.*error TS\d+)/u.test(line)).map(l=>l.slice(0,145)).slice(0,10)};
+ try{summary[key].data=JSON.parse(r.stdout)}catch{}
  return r.status===0;
 }
-const paths=['app/api/priceapi/route.ts','components/app-shell.tsx','tests/personal-ui.mjs','components/personal-access.tsx','app/api/live/route.ts','app/catalog/page.tsx','lib/market-links.ts','components/search.tsx','lib/live-category.ts','lib/live-search.ts','lib/priceapi.ts','components/search-sources.tsx','components/catalog.tsx','tests/guest-query.cjs'];
-const {readFileSync}=require('node:fs');
-report.scan=paths.filter(path=>/(?:\beval\(|child_process|(?:password|secret|api_key|token)\s*=\s*["'][^"']{6,}["']|dangerouslySetInnerHTML)/i.test(readFileSync(path,'utf8')));
-delete process.env.TOVARSCAN_SESSION_KEY;
-delete process.env.PRICEAPI_KEY;
-delete process.env.PRICEAPI_ENABLED;
-check('probe','node',['tests/live-aliases.mjs']);
-
-mkdirSync('checks',{recursive:true});writeFileSync('checks/checks.json',JSON.stringify(report));
+const paths=['app/page.tsx','app/product/[id]/page.tsx','app/cart/page.tsx','app/api/cart/route.ts','app/icon.svg','app/shop.css','components/app-shell.tsx','components/product-card.tsx','components/cart.tsx','components/giraffe.tsx','lib/cart.ts','lib/store.ts','tests/cart-ui.mjs','tests/cart.cjs'];
+summary.scan=paths.filter(f=>existsSync(f)&&/(?:\beval\(|child_process|(?:password|secret|api_key|token)\s*=\s*["'][^"']{6,}["']|dangerouslySetInnerHTML|<foreignObject|<script)/i.test(readFileSync(f,'utf8')));
+async function verify(){
+ run('base','pnpm',['test']);
+ if(existsSync('tests/cart.cjs'))run('arithmetic','pnpm',['exec','tsx','--test','tests/cart.cjs']);
+ if(!run('build','pnpm',['build']))return;
+ run('types','pnpm',['typecheck']);run('pack','node',['tests/live-package.mjs']);
+ const server=spawn(process.execPath,['--require','./tests/personal-transport.cjs','node_modules/next/dist/bin/next','start','-H','127.0.0.1','-p','3222'],{env:{PATH:process.env.PATH,NODE_ENV:'production',HOME:'/tmp',TS_ONLY_OFFLINE:'1',NEXT_TELEMETRY_DISABLED:'1'},stdio:'ignore'});
+ try{
+  for(let n=0;n<55;n++){try{const r=await fetch('http://127.0.0.1:3222/api/priceapi');await r.body?.cancel();if(r.ok){summary.ready=true;break}}catch{}await new Promise(r=>setTimeout(r,200))}
+  if(summary.ready)run('cart','node',['tests/cart-ui.mjs']);
+ }finally{server.kill('SIGTERM')}
+ if(summary.cart?.exit===0)run('personal','node',['tests/cloud-browser.mjs']);
+}
+verify().catch(e=>{summary.error=e.name}).finally(()=>writeFileSync('checks/checks.json',JSON.stringify(summary)));
