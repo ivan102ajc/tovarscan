@@ -12,6 +12,8 @@ import {
 } from "./public-offers";
 import { readAliDocument } from "./public-document";
 export const maxPage = 10;
+// On ONREZA use the same bounded, anonymous HTTP reader as the other sources.
+const useAliBrowser = !process.env.ONREZA_ENV;
 export async function boundedText(
   body: ReadableStream<Uint8Array>,
   limit: number,
@@ -40,7 +42,8 @@ async function request(
   document: (url: string) => Promise<string>,
 ): Promise<SourcePage> {
   let url = marketplaceSearch(m, q) + (page > 1 ? `&page=${page}` : "");
-  if (m === "AliExpress Россия") return parseAli(await document(url), q, page);
+  if (m === "AliExpress Россия" && useAliBrowser)
+    return parseAli(await document(url), q, page);
   if (m === "Wildberries") {
     const id = q.match(
       /^(?:(?:wb|вб|wildberries|артикул)\s*[:№-]?\s*)?([1-9]\d{5,9})$/i,
@@ -96,6 +99,7 @@ async function request(
     )
   )
     return unavailable("challenge");
+  if (m === "AliExpress Россия") return parseAli(html, q, page);
   if (m === "Яндекс Маркет") {
     const pagination = html.match(
       /"itemsPerPage":\d+,"pageCount":(\d+),"hasNextPage":(true|false),"page":(\d+)/,
@@ -133,7 +137,11 @@ export async function liveSearch(
       if (e.message.includes("ERR_BLOCKED_BY_CLIENT"))
         return unavailable("redirect");
       if (e instanceof SyntaxError) return unavailable("unrecognized");
-      if (m === "AliExpress Россия" && !e.message.includes("page.goto"))
+      if (
+        m === "AliExpress Россия" &&
+        useAliBrowser &&
+        !e.message.includes("page.goto")
+      )
         return unavailable("browser");
     }
     return unavailable("network");

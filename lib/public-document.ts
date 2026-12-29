@@ -25,11 +25,7 @@ export async function readAliDocument(url: string) {
         TMPDIR: process.env.TMPDIR || "/tmp",
       },
     };
-    // Neither cloud runtime has a user-installed Playwright browser.
-    if (
-      process.platform === "linux" &&
-      (process.env.VERCEL || process.env.ONREZA_ENV)
-    ) {
+    if (process.platform === "linux" && process.env.VERCEL) {
       const server = (await import("@sparticuz/chromium")).default;
       server.setGraphicsMode = false;
       extracting ??= server.executablePath().catch((e) => {
