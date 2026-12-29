@@ -32,6 +32,32 @@ test('Если первое совпадение только на второй 
   assert.deepEqual(pages,[1,2]); assert.equal(result.items.length,1);
   assert.equal(result.nextPage,3); assert.equal(result.more,true);
 });
+test('Если витрины для незнакомой модели нет, ищем исходную фразу и проверяем совпадение',async()=>{
+  const query='UniBrand X42';
+  for(const [name,n] of [['UniBrand X42 наушники',1],['UniBrand X420 наушники',0]]){
+    const seen=[];
+    const result=await liveSearch(marketplace,query,1,async url=>{
+      const u=new URL(url);seen.push(u);
+      if(u.pathname==='/search')return listing(name);
+      return new Response('<title>Яндекс Маркет</title>',{headers:{'content-type':'text/html'}});
+    });
+    assert.equal(result.items.length,n);
+    assert.equal(seen.length,2);
+    assert.equal(seen[1].searchParams.get('text'),query);
+  }
+});
+test('Неизвестный тип товара: проверяем множественное число, не теряя исходные условия',async()=>{
+  for(const [name,n] of [['Мягкий плед из велсофта',1],['Мягкий коврик',0]]){
+    const seen=[];
+    const result=await liveSearch(marketplace,'плед мягкий',1,async url=>{
+      const u=new URL(url);seen.push(u.pathname);
+      if(u.pathname==='/category/pledy-myagkiye')return listing(name);
+      return new Response('<title>Яндекс Маркет</title>',{headers:{'content-type':'text/html'}});
+    });
+    assert.equal(result.items.length,n);
+    assert.ok(seen.length<=2);
+  }
+});
 test('Сбой не является пустой выдачей: никаких повторов при отказе и проверке',async()=>{
   for(const status of [403,429,302]){
     const seen=[];

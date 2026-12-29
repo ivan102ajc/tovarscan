@@ -27,7 +27,7 @@ async function verify() {
         if (res.url().endsWith('/api/live')) {
           const info = res.request().postDataJSON();
           const data = await res.json().catch(() => ({}));
-          report.live.push([info.marketplace, info.page, data.state, data.reason, data.items?.length]);
+          report.live.push([info.marketplace, info.page, data.state, data.reason, data.items?.length,data.items?.[0]?.title?.slice(0,95),data.items?.[0]?.images?.length]);
         }
       });
       try {
@@ -41,7 +41,9 @@ async function verify() {
         const cards=page.locator('.product-title');
         report.count=await cards.count();
         report.direct=await page.locator('.source-pill a:visible').evaluateAll((as,q)=>as.filter(a=>[...new URL(a.href).searchParams.values()].includes(q)).length,query);
+        report.named=await page.locator('.source-pill a:visible').evaluateAll(as=>as.filter(a=>a.innerText.includes(a.getAttribute('aria-label').replace('Открыть поиск на ',''))).length);
         report.signin=await page.locator('dialog[open],input[type=password]:visible').count();
+        report.onlyLive=await cards.evaluateAll(links=>links.every(a=>a.getAttribute('href')?.startsWith('/product/online-')));
         report.overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
         if(!report.count) continue;
         report.title=(await cards.first().innerText()).slice(0,100);
