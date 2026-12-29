@@ -61,7 +61,9 @@ function useFeed(q: string, selected: Marketplace[], mode: string, revision: num
       });
       if (!res.ok) throw Error();
       response = await res.json();
-      if (!Array.isArray(response.items)) throw Error();
+      if (!Array.isArray(response.items) || response.items.some((p) =>
+        !p || p.marketplace !== m || !p.id || !p.title || !Array.isArray(p.images)
+      )) throw Error();
     } catch {
       response = { state: "error", items: [], more: false };
     }

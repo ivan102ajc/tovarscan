@@ -76,6 +76,7 @@ for (const type of [chromium, webkit]) {
     const p = await context.newPage();
     p.setDefaultTimeout(7500);
     p.on("pageerror", (e) => errors.push(e.message));
+    let example;
     await context.route("**/*", async (route) => {
       const r = route.request(),
         u = new URL(r.url());
@@ -92,7 +93,10 @@ for (const type of [chromium, webkit]) {
       if (u.origin === host) {
         if (u.pathname === "/api/live") return route.abort();
         if (u.pathname === "/api/search") requests.push(r.postDataJSON());
-        return route.fulfill(await local(r, context));
+        const reply = await local(r, context);
+        if (u.pathname === "/api/search" && r.postDataJSON().query === "проверка фото")
+          example = JSON.parse(reply.body.toString()).items[0];
+        return route.fulfill(reply);
       }
       if (
         u.origin === "https://priceapi.ru" &&
@@ -311,13 +315,12 @@ for (const type of [chromium, webkit]) {
     await verifyPhoto(firstPhoto);
     await p.waitForLoadState("networkidle");
     assert.equal(requests.filter((r) => r.photo).length, photos.length);
-    // A provider outage must not remove a working public feed. Replay one
-    // existing seller record, never hit the real provider or a guest site.
-    const example = JSON.parse(readFileSync("lib/snapshot.json", "utf8"))
-      .find((item) => item.marketplace === "Ozon");
+    // Replay the complete record from the offline transport, not a raw
+    // snapshot: only the missing marketplace should use the extra search.
+    assert.equal(example.marketplace, "Ozon");
     const replay = async (route) => {
       if (route.request().postDataJSON().marketplace !== "Ozon") return route.abort();
-      return route.fulfill({ json: { state: "ok", more: false, items: [{ ...example, online: true }] } });
+      return route.fulfill({ json: { state: "ok", more: false, items: [example] } });
     };
     await context.route("**/api/live", replay);
     await p.goto(browse);
