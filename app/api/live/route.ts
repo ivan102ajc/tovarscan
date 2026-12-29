@@ -34,6 +34,7 @@ export async function POST(request: Request) {
     const data = JSON.parse(await boundedText(request.body, 2048));
     const m = markets.find((m) => m === data?.marketplace),
       page = data?.page,
+      resume = data?.resume,
       q = data?.query;
     if (
       !m ||
@@ -44,11 +45,13 @@ export async function POST(request: Request) {
       !Number.isSafeInteger(page) ||
       page < 1 ||
       page > maxPage ||
-      Object.keys(data).length !== 3
+      (resume !== undefined && (m !== "Яндекс Маркет" || page === 1 ||
+        (resume !== "text" && resume !== "general"))) ||
+      Object.keys(data).length !== (resume === undefined ? 3 : 4)
     )
       return error(400);
     const query = q.trim().replace(/\s+/g, " "),
-      key = JSON.stringify([m, query, page]);
+      key = JSON.stringify([m, query, page, resume]);
     // Coalesce only simultaneous identical reads. A later submission is always new.
     let work = inFlight.get(key);
     if (!work) {
@@ -60,7 +63,7 @@ export async function POST(request: Request) {
       if (inFlight.size >= 32 || used >= 180)
         return result({ state: "limit", items: [], more: false });
       used++;
-      work = liveSearch(m, query, page)
+      work = liveSearch(m, query, page, fetch, undefined, resume)
         .then(async (data) => {
           for (const row of data.items)
             if (!row.guestSource)
@@ -75,3 +78,4 @@ export async function POST(request: Request) {
     return error(e instanceof RangeError ? 413 : 400);
   }
 }
+

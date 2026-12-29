@@ -2,6 +2,89 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {liveSearch}=require('../lib/live-search.ts');
 const marketplace='Яндекс Маркет';
+test('Вставленная ссылка WB: извлекаем только артикул, соблюдаем выбор площадок',()=>{
+  const {searchEntry,markets}=require('../lib/market-links.ts');
+  const url='https://www.wildberries.ru/catalog/577312866/detail.aspx?utm_source=share&option=123#comments';
+  assert.equal(typeof searchEntry,'function');
+  assert.deepEqual(searchEntry(url,markets),{query:'577312866',sources:['Wildberries'],fromLink:true});
+  assert.deepEqual(searchEntry('https://wildberries.ru/catalog/577312866/detail.aspx/',markets),searchEntry(url,markets));
+  assert.equal(searchEntry(url,['Ozon']),null);
+  assert.equal(searchEntry('WB: 577312866',markets).query,'WB: 577312866');
+  assert.equal(searchEntry('ozon.ru/search/?text=bad&tracking=123',markets),null);
+  assert.deepEqual(searchEntry(' 577312866 ',markets),{query:'577312866',sources:markets,fromLink:false});
+});
+test('Ссылки на поиск пяти площадок: только фраза, без меток и номера страницы',()=>{
+  const {searchEntry,marketplaceSearch,markets}=require('../lib/market-links.ts');
+  const query='Logitech MX Master 3S + серый';
+  assert.equal(typeof searchEntry,'function');
+  for(const m of markets){
+    const link=marketplaceSearch(m,query)+'&page=7&utm_source='+'x'.repeat(250)+'#ref';
+    assert.deepEqual(searchEntry(link,markets),{query,sources:markets,fromLink:true});
+  }
+  for (const bad of [
+    'https://www.wildberries.ru.example.org/catalog/577312866/detail.aspx',
+    'https://name@wildberries.ru/catalog/577312866/detail.aspx',
+    'http://www.wildberries.ru/catalog/577312866/detail.aspx',
+    'https://www.wildberries.ru/catalog/0012/detail.aspx',
+    'https://ozon.ru/search/?text=one&text=two',
+    'https://ozon.ru/search/?text=https%3A%2F%2Fexample.org',
+    'https://ozon.ru/search/?text='+('x'.repeat(161)),
+    'https://ozon.ru/search/?text=%00',
+    'https://ozon.ru:9000/search/?text=one',
+    'https://example.org/', 'user@example.org', '//example.org/?q=1',
+  ]) assert.equal(searchEntry(bad,markets),null);
+});
+const missingShelf=()=>new Response('<title>Яндекс Маркет</title>',{headers:{'content-type':'text/html'}});
+test('Несуществующий раздел модели: ищем текст и продолжаем с правильной страницы, без смены модели',async()=>{
+  const query='Logitech MX Master 3S';
+  const seen=[];
+  const get=async url=>{
+    const u=new URL(url);seen.push(u);
+    if(u.pathname!=='/search')return missingShelf();
+    const page=Number(u.searchParams.get('page')||1);
+    return listing(page===2?'Мышь Logitech MX Master 3SE':'Мышь Logitech MX Master 3S',page,true);
+  };
+  const first=await liveSearch(marketplace,query,1,get);
+  assert.equal(first.items.length,1);
+  assert.equal(first.more,true);assert.equal(first.resume,'text');
+  const second=await liveSearch(marketplace,query,2,get,undefined,first.resume);
+  assert.equal(second.state,'ok');assert.equal(second.items.length,0);
+  assert.equal(second.more,true);assert.equal(second.resume,'text');
+  assert.deepEqual(seen.map(u=>u.pathname),['/category/myshi-logitech-mx-master-3s','/search','/search']);
+  assert.ok(seen.slice(1).every(u=>u.searchParams.get('text')===query));
+  assert.equal(seen.at(-1).searchParams.get('page'),'2');
+});
+test('Фильтр по характеристике сохраняется на следующей странице общего раздела',async()=>{
+  const query='кофемолка ручная';
+  const seen=[];
+  const get=async url=>{
+    const u=new URL(url);seen.push(u.pathname);
+    if(u.pathname!=='/category/kofemolki')return missingShelf();
+    const page=Number(u.searchParams.get('page')||1);
+    return listing(page===2?'Кофемолка электрическая':'Кофемолка ручная',page,page===1);
+  };
+  const first=await liveSearch(marketplace,query,1,get);
+  assert.equal(first.items.length,1);assert.equal(first.more,true);assert.equal(first.resume,'general');
+  const next=await liveSearch(marketplace,query,2,get,undefined,first.resume);
+  assert.equal(next.state,'ok');assert.equal(next.items.length,0);assert.equal(next.more,false);
+  assert.equal(seen.length,3);assert.equal(seen[2],'/category/kofemolki');
+});
+test('Скобки, кавычки и длинные тире не ломают точный поиск артикула',async()=>{
+  const seen=[];
+  for(const name of ['Клещи Knipex KN-8701250','Клещи Knipex KN-8701251']){
+    const r=await liveSearch(marketplace,'«Knipex» (87–01–250)',1,async url=>{seen.push(new URL(url).pathname);return listing(name)});
+    assert.equal(r.items.length,name.endsWith('250')?1:0);
+  }
+  assert.deepEqual(seen,['/category/knipex-87-01-250','/category/knipex-87-01-250']);
+});
+test('Продолжение не принимает URL, подмену источника или номер первой страницы',async()=>{
+  const {POST}=require('../app/api/live/route.ts');
+  const origin='https://tovarscan.vercel.app';
+  for(const patch of [{resume:'https://example.org/'},{resume:'general',marketplace:'Ozon'},{resume:'text',page:1},{resume:'text',session:'x'}]){
+    const result=await POST(new Request(origin+'/api/live',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({marketplace,query:'кофемолка ручная',page:2,...patch})}));
+    assert.equal(result.status,400);
+  }
+});
 function listing(name,page=1,more=false){
   const widgets=structuredClone(require('./fixtures/category.json'));
   widgets['@light/AddToCartButton']['/item/addToCartButton'].pendingCartItem.name=name;

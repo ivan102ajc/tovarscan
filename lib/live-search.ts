@@ -42,7 +42,7 @@ async function request(
   get: typeof fetch,
   document: (url: string) => Promise<string>,
   section: ReturnType<typeof liveCategory>,
-): Promise<SourcePage> {
+): Promise<SourcePage | "missing-shelf"> {
   let url = section
     ? categoryUrl(section.slug) + (page > 1 ? `?page=${page}` : "")
     : marketplaceSearch(m, q) + (page > 1 ? `&page=${page}` : "");
@@ -114,18 +114,7 @@ async function request(
     if (section && !offers.length && !pagination && page === 1 &&
         /<title[^>]*>\s*Яндекс\s+Маркет\s*<\/title>/iu.test(html) &&
         !/showcaptcha|smartcaptcha|captcha-container|checking your browser/i.test(html)) {
-      // A generated shelf may not exist. Fall back once to the submitted text
-      // for an unknown product, never after an upstream refusal or challenge.
-      if (section.freeText) {
-        const found = await request(m, q, page, get, document, undefined);
-        return { ...found, more: false, items: found.items.filter(section.matches) };
-      }
-      if (section.alternate) {
-        return request(m, q, page, get, document, {
-          ...section, slug: section.alternate, alternate: undefined,
-          broad: false,
-        }).then(r => ({ ...r, more: false }));
-      }
+      return "missing-shelf";
     }
     if (section && offers.length) {
       return {
@@ -164,25 +153,45 @@ export async function liveSearch(
   page: number,
   get = fetch,
   document = readAliDocument,
+  resume?: SourcePage["resume"],
 ): Promise<SourcePage> {
   try {
     const started = Date.now();
     const section = m === "Яндекс Маркет" ? liveCategory(q) : undefined;
     let cursor = page;
-    let data = await request(m, q, cursor, get, document, section);
+    // Continue the same listing. The browser never supplies a URL or a slug.
+    if (resume && (page <= 1 || !section ||
+      (resume === "general" ? !section.alternate : resume !== "text" || !!section.alternate)))
+      return unavailable();
+    const read = () => {
+      const target = resume === "text" ? undefined
+        : resume === "general" && section?.alternate
+          ? { ...section, slug: section.alternate } : section;
+      return request(m, q, cursor, get, document, target);
+    };
+    let data = await read();
+    // Only a recognized missing shelf permits a second read, never a denial.
+    if (data === "missing-shelf" && section && !resume) {
+      resume = section.alternate ? "general" : "text";
+      data = await read();
+    }
+    if (data === "missing-shelf") return unavailable();
+    if (resume === "text" && section) data.items = data.items.filter(section.matches);
     if (m !== "Яндекс Маркет") data = filterDirect(q, data);
     // A public category is paged before applying e.g. colour, material or size.
     // Only advance after a real, parsed page, never after denial or challenge.
     while (
-      section?.broad && data.scope === "category" && data.state === "ok" &&
+      !resume && section?.broad && data.scope === "category" && data.state === "ok" &&
       !data.items.length && data.more && cursor < maxPage &&
       cursor < page + 2 && Date.now() - started < 7800
     ) {
       cursor++;
-      data = await request(m, q, cursor, get, document, section);
+      data = await read();
+      if (data === "missing-shelf") return unavailable();
     }
     const more = data.more && cursor < maxPage;
-    return { ...data, more, ...(more && cursor !== page ? {nextPage: cursor + 1} : {}) };
+    return { ...data, more, ...(more && resume ? { resume } : {}),
+      ...(more && cursor !== page ? {nextPage: cursor + 1} : {}) };
   } catch (e) {
     if (e instanceof RangeError) return unavailable("oversize");
     if (e instanceof Error) {
