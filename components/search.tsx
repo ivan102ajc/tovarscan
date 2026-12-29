@@ -54,6 +54,9 @@ export function SearchBox({
     [listening, listen] = useState(false);
   const router = useRouter();
   const access = useAccess();
+  // A native GET before hydration would include the entire pasted URL.
+  const [interactive, setInteractive] = useState(false);
+  useEffect(() => setInteractive(true), []);
   const file = useRef<HTMLInputElement>(null),
     speech = useRef<Speech | null>(null),
     input = useRef<HTMLInputElement>(null);
@@ -154,13 +157,14 @@ export function SearchBox({
         <input
           ref={input}
           name="q"
+          disabled={!interactive}
           role="combobox"
           aria-controls="options"
           aria-expanded={open && !!choices.length}
           aria-activedescendant={index >= 0 ? "opt" + index : undefined}
           value={q}
           aria-label="Поиск товаров"
-          placeholder="Товар, артикул, ссылка на поиск или товар WB"
+          placeholder={interactive ? "Товар, артикул, ссылка на поиск или товар WB" : "Загрузка поиска…"}
           autoComplete="off"
           maxLength={2000}
           onFocus={() => {
@@ -241,7 +245,7 @@ export function SearchBox({
         >
           <Mic size={21} />
         </button>
-        <button type="submit" className="search-submit" aria-label="Найти">
+        <button type="submit" disabled={!interactive} className="search-submit" aria-label="Найти">
           <span>Найти</span>
           <Search size={20} />
         </button>

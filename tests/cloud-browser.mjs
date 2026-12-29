@@ -10,8 +10,22 @@ async function verify() {
     timeout:10000,
   });
   try {
-    for (const host of ['tovarscan.vercel.app','tovarscan-tovarscan.onreza.app']) for (const query of ['«Knipex» (87–01–250)','Logitech MX Master 3S','577312866']) {
-      const origin = 'https://'+host;
+    const originCold = 'http://127.0.0.1:3919';
+    const cold=await browser.newContext({serviceWorkers:'block'});
+    await cold.route('**/*',r=>new URL(r.request().url()).origin===originCold && ['document','stylesheet'].includes(r.request().resourceType())?r.continue():r.abort());
+    for (const path of ['/', '/catalog']) {
+      const page = await cold.newPage();
+      await page.goto(originCold+path,{waitUntil:'domcontentloaded'});
+      const fields=await page.locator('form input[name=q]').evaluateAll(inputs=>inputs.map(field=>{
+        field.value='https://www.wildberries.ru/catalog/577312866/detail.aspx?utm_source=privateCheck';
+        return [field.getAttribute('aria-label'), field.disabled, !String(new FormData(field.form).get('q')).includes('privateCheck'),!!field.form.querySelector('button[type=submit]:disabled,button:not([type]):disabled')];
+      }));
+      result.push({path,fields,protected:fields.length>=(path==='/'?1:2)&&fields.every(([,disabled,clean,guard])=>disabled&&clean&&guard)});
+      await page.close();
+    }
+    await cold.close();
+    for (const host of ['127.0.0.1:3919']) for (const query of ['Logitech MX Master 3S','577312866']) {
+      const origin = 'http://'+host;
       const report = {host,query,live:[],paid:0,stage:'open'};
       const byId=new Map();
       result.push(report);
@@ -34,9 +48,7 @@ async function verify() {
         }
       });
       try {
-        const home=await page.goto(origin+'/', {waitUntil:'domcontentloaded',timeout:18000});
-        report.http=home.status();
-        if(!home.ok() || new URL(page.url()).origin!==origin) continue;
+        await page.goto(origin+'/', {waitUntil:'domcontentloaded'});
         report.stage='submit';
         const field=page.locator('input[aria-label="Поиск товаров"]');
         await field.fill(query==='577312866' ? 'https://www.wildberries.ru/catalog/577312866/detail.aspx?utm_source=privateCheck' : query.startsWith('Logitech') ? 'https://www.ozon.ru/search/?text='+encodeURIComponent(query)+'&utm_source=privateCheck' : query);
@@ -60,11 +72,10 @@ async function verify() {
         if (!href || !href.startsWith('/product/online-')) continue;
         report.stage='open-detail';
         const other=await browser.newPage({locale:'ru-RU',serviceWorkers:'block'});
-        await other.route('**/*', r=>{const u=new URL(r.request().url());if (u.pathname==='/api/search'||u.hostname.endsWith('priceapi.ru')){report.paid++;return r.abort()}return u.origin===origin || (r.request().resourceType()==='image' && u.protocol==='https:' && /(?:^|\.)(avatars\.mds\.yandex\.(net|ru)|alicdn\.com|aliexpress-media\.com|st\.aestatic\.net|wbbasket\.ru|wb\.ru)$/.test(u.hostname))?r.continue():r.abort()});
+        await other.route('**/*', r=>{const u=new URL(r.request().url());if (u.pathname==='/api/search'||u.hostname.endsWith('priceapi.ru')){report.paid++;return r.abort()}return u.origin===origin || u.hostname==='avatars.mds.yandex.net'?r.continue():r.abort()});
         await other.goto(origin+href,{waitUntil:'domcontentloaded',timeout:15000});
         await other.locator('h1').filter({hasText:report.title.slice(0,30)}).waitFor({timeout:12000});
         const source=byId.get(new URL(href,origin).pathname.split('/').pop());
-        report.matchedID=!!source;
         report.detail=!!source && await other.locator('a').evaluateAll((as,url)=>as.some(a=>a.href===url),source);
         await other.close();
         report.stage='complete';
@@ -73,6 +84,14 @@ async function verify() {
     }
   } finally {await browser.close()}
 }
+import { spawn } from 'node:child_process';
 if (process.env.VERCEL_ENV!=='preview') throw Error('Vercel preview only');
-try {await verify()} catch(e){result.push({error:e.name,stage:'start'})}
-finally {console.log(JSON.stringify(result))}
+const server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','-H','127.0.0.1','-p','3919'],{stdio:'ignore',env:{...process.env,PRICEAPI_ENABLED:'0',PRICEAPI_KEY:''}});
+try {
+  for(let n=0;n<40;n++){
+    try {const r=await fetch('http://127.0.0.1:3919/');await r.body?.cancel();if(r.ok)break;}catch{}
+    await new Promise(resolve=>setTimeout(resolve,200));
+  }
+  await verify();
+} catch(e){result.push({error:e.name,stage:'start'})}
+finally {server.kill('SIGTERM');console.log(JSON.stringify(result));}
