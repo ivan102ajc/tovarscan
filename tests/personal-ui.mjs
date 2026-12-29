@@ -425,9 +425,16 @@ for (const type of [chromium, webkit]) {
     assert.equal(sent.length, 0);
     await context.unroute("**/api/live", replay);
     await context.unroute("**/api/search", observe);
-    console.log("AUTO_OK");
+    // Exercise the real session-bound route against the offline MCP transport.
     await p.goto(browse);
     await l('[data-live-pending="0"]').waitFor();
+    const consent = p.getByRole("checkbox", { name: /Искать через PriceAPI при отправке/ });
+    await activate(consent);
+    const manualCount = requests.length;
+    await submit(sample.query);
+    await l('[data-personal-pending="0"]').waitFor();
+    assert.deepEqual(requests.slice(manualCount).map((r) => r.marketplace).sort(), ["Ozon", "Wildberries"]);
+    assert.equal(await l(".source-direct").first().getAttribute("href"), sample.items[0].url);
     const before = requests.length;
     await openSettings();
     await activate(button("Выйти из PriceAPI"));
@@ -439,7 +446,14 @@ for (const type of [chromium, webkit]) {
     );
     assert.equal(await l("[data-offer]").count(), 0);
     assert.equal(requests.length, before);
+    await activate(button("Войти через PriceAPI"));
+    await activate(p.getByText("Разрешить в тесте"));
+    await p.waitForURL(/connection=ready/);
+    await consent.waitFor();
+    assert.equal(await consent.isChecked(), false, "Do not inherit consent on a new login");
+    assert.equal(requests.length, before);
     assert.deepEqual(errors, []);
+    console.log("AUTO_OK");
     console.log(
       type.name(),
       "✓ изолированная проверка: авторизация, 2 площадки, отказ одной, перезагрузка без запроса, один источник, запасной размер WB, автоматическое фото Ozon, избранное и выход",

@@ -1,7 +1,7 @@
 "use client";
 import { invalidEntry, marketplaceSearch, searchEntry } from "@/lib/market-links";
 import { Sources } from "./app-shell";
-import { connectUrl, useAccess } from "./personal-access";
+import { AutomaticSearch, connectUrl, useAccess } from "./personal-access";
 import { useContext, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -48,8 +48,8 @@ export function Catalog({
 }) {
   const router = useRouter();
   // Only accept pasted links once the submit handler can strip tracking.
-  const [interactive, setInteractive] = useState(false);
-  useEffect(() => setInteractive(true), []);
+  const access = useAccess();
+  const interactive = access.ready;
   const [selected, change] = useState(initial),
     [f, set] = useState<Filters>({
       ...defaults,
@@ -63,7 +63,6 @@ export function Catalog({
     [shown, show] = useState(false),
     [refine, edit] = useState(query);
   const { setCatalog } = useContext(Sources);
-  const access = useAccess();
   useEffect(() => {
     setCatalog(selected);
   }, [setCatalog, selected]);
@@ -195,9 +194,12 @@ export function Catalog({
           {access.sid && search.canStart && (
             <p className="muted" id="personal-scope">
               {connection === "ready" && "Вы вошли. "}
-              Бесплатный лимит PriceAPI: {search.targets.join(", ")}.
+              Разовый поиск за счёт бесплатного лимита: {search.targets.join(", ")}.
               {photos.enabled && " Для недостающих фото — до 6 дополнительных запросов."}
             </p>
+          )}
+          {access.sid && !demo && !photo.length && !search.expired && !saved && (
+            <AutomaticSearch photos={photos.enabled} />
           )}
           {search.categoryResults && (
             <p className="muted">

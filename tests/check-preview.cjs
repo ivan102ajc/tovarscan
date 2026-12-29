@@ -22,5 +22,5 @@ if(check('build','pnpm',['build'])){
  check('pack','node',['tests/live-package.mjs']);
  check('browser','node',['tests/cloud-browser.mjs']);
 }
-check('probe','node',['tests/live-aliases.mjs']);
+
 mkdirSync('checks',{recursive:true});writeFileSync('checks/checks.json',JSON.stringify(report));

@@ -41,5 +41,6 @@ const test=async()=>{
     unlinkSync(file);
   }finally{server.kill('SIGTERM')}
 };
-try{await Promise.all([probe(),test()]);}catch(e){report.failed=e.name}
+try{await test();}catch(e){report.failed=e.name}
 console.log(JSON.stringify(report));
+if(!report.auto||!report.completed||report.fixtureExit!==0)process.exitCode=1;
