@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   hasSessionCookie,
   onSite,
@@ -12,6 +13,10 @@ export async function GET(request: Request) {
     {
       supported: onSite(request),
       sid: session?.sid ?? null,
+      // Bind a tab preference to this login without persisting the session handle.
+      preferenceId: session
+        ? createHash("sha256").update(session.sid).digest("hex")
+        : null,
       expired: onSite(request) && !session && hasSessionCookie(request),
     },
     { headers: privateHeaders },

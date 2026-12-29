@@ -370,8 +370,83 @@ for (const type of [chromium, webkit]) {
     await l('[data-personal-pending="0"]').waitFor();
     assert.deepEqual(calls.slice(2).sort(), [...markets].sort());
     await context.unroute("**/api/search", throttle);
+    // Only the preference survives a reload, never a search authorization.
+    const sent = [];
+    const observe = async (route) => {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ json: { state: "ok", more: false, items: [] } });
+    };
+    await context.route("**/api/search", observe);
+    await context.route("**/api/live", replay);
+    await openSettings();
+    const automatic = settings.getByRole("checkbox").first();
+    assert.equal(await automatic.isChecked(), false);
+    await activate(automatic);
+    await activate(button("Закрыть настройки поиска"));
+    await p.reload();
+    await button("Искать через PriceAPI").waitFor();
+    await l('[data-live-pending="0"]').waitFor();
+    await openSettings();
+    assert.ok(await automatic.isChecked(), "AUTOMATIC_NOT_REMEMBERED");
+    assert.equal(sent.length, 0);
+    await activate(button("Закрыть настройки поиска"));
+    const field = l('header input[name="q"]');
+    const submit = async (text) => {
+      await field.fill(text);
+      await activate(button("Найти"));
+      await p.waitForURL((u) => u.searchParams.get("q") === text);
+    };
+    const expectSearch = async (query, expected) => {
+      await l('[data-personal-pending="0"]').waitFor();
+      console.log(`batch=${sent.length}`);
+      assert.deepEqual(sent.map((r) => r.marketplace).sort(), [...expected].sort());
+      assert.ok(sent.every((r) => r.query === query && r.session && r.page === 1 && !r.photo));
+      assert.ok(await p.evaluate((sid) => !JSON.stringify(sessionStorage).includes(sid), sent[0].session));
+      sent.length = 0;
+    };
+    await submit("часы");
+    await expectSearch("часы", markets);
+    assert.ok(await l(`[data-offer="${example.id}"]`).isVisible());
+    // The URL and the previous idle marker do not change on a repeat.
+    // Observe the next request before waiting for this batch to finish.
+    await Promise.all([
+      p.waitForRequest((r) => new URL(r.url()).pathname === "/api/search"),
+      submit("часы"),
+    ]);
+    await expectSearch("часы", markets);
+    await activate(button("Исключить Ozon"));
+    await l('.refinement input[name="q"]').fill("часы Casio");
+    await activate(button("Уточнить"));
+    await p.waitForURL((u) => u.searchParams.get("q") === "часы Casio");
+    await expectSearch("часы Casio", markets.filter((m) => m !== "Ozon"));
+    await field.fill("https://www.ozon.ru/search/?text=casio&utm_source=tab-test");
+    await activate(button("Найти"));
+    await p.waitForURL((u) => u.searchParams.get("q") === "casio");
+    await l('[data-live-pending="0"]').waitFor();
+    assert.ok(!p.url().includes("tab-test"));
+    assert.equal(sent.length, 0);
     await p.goto(browse);
     await l('[data-live-pending="0"]').waitFor();
+    await openSettings();
+    assert.ok(await automatic.isChecked());
+    await activate(automatic);
+    await activate(button("Закрыть настройки поиска"));
+    await submit("часы");
+    await l('[data-live-pending="0"]').waitFor();
+    await button("Искать через PriceAPI").waitFor();
+    assert.equal(sent.length, 0);
+    await context.unroute("**/api/live", replay);
+    await context.unroute("**/api/search", observe);
+    // Exercise the real session-bound route against the offline MCP transport.
+    await p.goto(browse);
+    await l('[data-live-pending="0"]').waitFor();
+    const consent = p.getByRole("checkbox", { name: /Искать через PriceAPI при отправке/ });
+    await activate(consent);
+    const manualCount = requests.length;
+    await submit(sample.query);
+    await l('[data-personal-pending="0"]').waitFor();
+    assert.deepEqual(requests.slice(manualCount).map((r) => r.marketplace).sort(), ["Ozon", "Wildberries"]);
+    assert.equal(await l(".source-direct").first().getAttribute("href"), sample.items[0].url);
     const before = requests.length;
     await openSettings();
     await activate(button("Выйти из PriceAPI"));
@@ -383,7 +458,14 @@ for (const type of [chromium, webkit]) {
     );
     assert.equal(await l("[data-offer]").count(), 0);
     assert.equal(requests.length, before);
+    await activate(button("Войти через PriceAPI"));
+    await activate(p.getByText("Разрешить в тесте"));
+    await p.waitForURL(/connection=ready/);
+    await consent.waitFor();
+    assert.equal(await consent.isChecked(), false, "Do not inherit consent on a new login");
+    assert.equal(requests.length, before);
     assert.deepEqual(errors, []);
+    console.log("AUTO_OK");
     console.log(
       type.name(),
       "✓ изолированная проверка: авторизация, 2 площадки, отказ одной, перезагрузка без запроса, один источник, запасной размер WB, автоматическое фото Ozon, избранное и выход",

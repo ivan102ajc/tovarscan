@@ -54,9 +54,9 @@ export function SearchBox({
     [listening, listen] = useState(false);
   const router = useRouter();
   const access = useAccess();
-  // A native GET before hydration would include the entire pasted URL.
-  const [interactive, setInteractive] = useState(false);
-  useEffect(() => setInteractive(true), []);
+  // Wait for hydration and the login check before the first submission.
+  // A native GET would include the entire pasted URL and miss tab consent.
+  const interactive = access.ready;
   const file = useRef<HTMLInputElement>(null),
     speech = useRef<Speech | null>(null),
     input = useRef<HTMLInputElement>(null);
@@ -239,6 +239,7 @@ export function SearchBox({
         <button
           type="button"
           aria-label="Голосовой поиск"
+          disabled={!interactive}
           title="Голосовой поиск"
           aria-pressed={listening}
           onClick={voice}

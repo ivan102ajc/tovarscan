@@ -110,7 +110,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               {sid
                 ? auto
-                  ? "Поиск включён"
+                  ? "PriceAPI включён"
                   : "Мой PriceAPI"
                 : "Настройки поиска"}
             </Link>

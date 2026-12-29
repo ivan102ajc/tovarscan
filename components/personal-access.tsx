@@ -33,14 +33,31 @@ const Access = createContext<{
 });
 export const useAccess = () => useContext(Access);
 const sourceKey = (markets: Marketplace[]) => [...markets].sort().join(",");
+const autoKey = "tovarscan:automatic-search";
+function rememberChoice(preferenceId: string) {
+  try {
+    if (preferenceId) sessionStorage.setItem(autoKey, preferenceId);
+    else sessionStorage.removeItem(autoKey);
+  } catch {
+    // With storage disabled the choice lasts only until the next reload.
+  }
+}
+function remembered(preferenceId: string) {
+  try {
+    return !!preferenceId && sessionStorage.getItem(autoKey) === preferenceId;
+  } catch {
+    return false;
+  }
+}
 export function PersonalAccess({ children }: { children: ReactNode }) {
-  const [{ sid, expired, ready, supported }, set] = useState({
+  const [{ sid, expired, ready, supported, preferenceId, auto }, set] = useState({
     sid: "",
+    preferenceId: "",
+    auto: false,
     expired: false,
     ready: false,
     supported: false,
   });
-  const [auto, setAuto] = useState(false);
   const intent = useRef<Intent | null>(null);
   useEffect(() => {
     let active: AbortController | undefined;
@@ -51,36 +68,49 @@ export function PersonalAccess({ children }: { children: ReactNode }) {
       try {
         const response = await fetch("/api/priceapi", {
           cache: "no-store",
-          signal: next.signal,
+          signal: AbortSignal.any([next.signal, AbortSignal.timeout(4000)]),
         });
         if (!response.ok) throw Error();
         const value = await response.json();
         if (next.signal.aborted) return;
         const sid = typeof value.sid === "string" ? value.sid : "";
-        set({
+        const preferenceId = sid && typeof value.preferenceId === "string" ? value.preferenceId : "";
+        if (!sid) rememberChoice("");
+        const restore = remembered(preferenceId);
+        set((prev) => ({
           sid,
+          preferenceId,
+          auto: sid && prev.sid === sid ? prev.auto : restore,
           expired: !sid && value.expired === true,
           ready: true,
           supported: value.supported === true,
-        });
+        }));
       } catch {
         if (!next.signal.aborted)
-          set({ sid: "", expired: false, ready: true, supported: false });
+          set({ sid: "", preferenceId: "", auto: false, expired: false, ready: true, supported: false });
       }
     }
+    const discard = () => { intent.current = null; };
     void check();
+    window.addEventListener("pagehide", discard);
     window.addEventListener("focus", check);
     window.addEventListener("pageshow", check);
     return () => {
       active?.abort();
+      window.removeEventListener("pagehide", discard);
       window.removeEventListener("focus", check);
       window.removeEventListener("pageshow", check);
     };
   }, []);
   useEffect(() => {
     intent.current = null;
-    setAuto(false);
   }, [sid]);
+  function setAuto(enabled: boolean) {
+    intent.current = null;
+    if (!sid) return;
+    rememberChoice(enabled ? preferenceId : "");
+    set((prev) => prev.sid === sid ? { ...prev, auto: enabled } : prev);
+  }
   function submit(q: string, markets: Marketplace[]) {
     intent.current =
       auto && sid && q
@@ -183,6 +213,21 @@ function Balance({ sid }: { sid: string }) {
   }, [sid]);
   return <p ref={label} role="status" className="access-copy">{message}</p>;
 }
+export function AutomaticSearch({ photos }: { photos: boolean }) {
+  const { auto, setAuto } = useAccess();
+  return (
+    <label className="access-check">
+      <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
+      <span>
+        Искать через PriceAPI при отправке запроса в этой вкладке
+        <small className="block muted">
+          Со следующего поиска — все выбранные площадки. Каждая расходует ваш бесплатный лимит отдельно.
+          {photos && " Для недостающих фото — до 6 дополнительных запросов."}
+        </small>
+      </span>
+    </label>
+  );
+}
 export function ConnectionActions({
   q,
   selected,
@@ -198,7 +243,7 @@ export function ConnectionActions({
   togglePhotos: (enabled: boolean) => void;
   expired: boolean;
 }) {
-  const { sid, ready, supported, auto, setAuto, expired: stale } = useAccess();
+  const { sid, ready, supported, expired: stale } = useAccess();
   if (!ready)
     return (
       <p className="access-copy" role="status">
@@ -239,7 +284,7 @@ export function ConnectionActions({
         <p className="access-copy">
           {q && <>Запрос «{q}» и выбранные площадки сохранятся. </>}
           Войдите в PriceAPI или зарегистрируйтесь, подтвердите почту и вернитесь сюда для входа.
-          После входа нажмите «Искать через PriceAPI». Учитывается только ваш бесплатный лимит.
+          После входа можно включить PriceAPI для кнопки «Найти» или дополнить результаты один раз.
         </p>
       )}
       {connected && <Balance sid={sid} key={sid} />}
@@ -266,16 +311,7 @@ export function ConnectionActions({
           </a>
         )}
       </div>
-      {connected && (
-        <label className="access-check">
-          <input
-            type="checkbox"
-            checked={auto}
-            onChange={(e) => setAuto(e.target.checked)}
-          />
-          Использовать бесплатный лимит при каждой отправке нового запроса в этой вкладке
-        </label>
-      )}
+      {connected && <AutomaticSearch photos={photosEnabled} />}
       {connected && (
         <label className="access-check">
           <input
@@ -289,7 +325,7 @@ export function ConnectionActions({
       )}
       <p className="access-copy">
         {connected
-          ? "Используется бесплатный лимит PriceAPI. Каждая площадка, повтор и новая страница расходуют его отдельно."
+          ? "Повтор и следующая страница тоже расходуют лимит. Вход, переход по ссылке и обновление страницы — нет."
           : "Обычный поиск работает без входа. Если тариф платный, неизвестен или лимит закончился, дополнительные запросы не отправляются."}
       </p>
     </div>

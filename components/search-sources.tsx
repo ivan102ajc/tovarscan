@@ -169,13 +169,17 @@ export function useMarketplaceSearch(
   const q = remoteQuery(query);
   const access = useAccess();
   const [revision, refresh] = useState(0);
-  const [grant, setGrant] = useState<{ sid: string; markets: Marketplace[] }>();
-  const personal = !!access.sid && grant?.sid === access.sid && !!q;
+  const [grant, setGrant] = useState<{
+    sid: string; markets: Marketplace[]; automatic: boolean;
+  }>();
+  const personal = !!access.sid && grant?.sid === access.sid && !!q &&
+    (!grant.automatic || access.auto);
+  const automatic = personal && !!grant?.automatic;
   const active = (enabled || personal) && !!q;
   const live = !!q && !active;
   const guest = useFeed(enabled ? "" : q, selected, "public", revision);
-  // Only sites with no cards, an unfinished response or a limited section
-  // need the personal service. Never add sites to a grant when filters change.
+  // A one-off expansion fills gaps. An opted-in submission covers its entire
+  // selection even if a public response arrives first. Filters never widen it.
   const targets = selected.filter((m) => {
     const r = guest.page(m);
     return !r?.items.length || r.scope === "category" || r.state === "partial";
@@ -184,17 +188,18 @@ export function useMarketplaceSearch(
   const extra = useFeed(active ? q : "", scope, personal ? access.sid : "test", revision);
   const start = () => {
     if (access.sid && targets.length && !active && q)
-      setGrant({ sid: access.sid, markets: targets });
+      setGrant({ sid: access.sid, markets: targets, automatic: false });
   };
   useEffect(() => {
-    if (grant && grant.sid !== access.sid) setGrant(undefined);
-    if (!active && q && access.sid && access.take(query, selected)) start();
-  }, [query, selected, access, q, active, grant]);
+    if (grant && !personal) setGrant(undefined);
+    if (!active && q && access.sid && access.take(query, selected))
+      setGrant({ sid: access.sid, markets: selected, automatic: true });
+  }, [query, selected, access, q, active, personal, grant]);
   useEffect(() => {
     const repeat = () => {
       if (enabled || !q) return;
       setGrant(access.sid && access.take(query, selected)
-        ? { sid: access.sid, markets: selected } : undefined);
+        ? { sid: access.sid, markets: selected, automatic: true } : undefined);
       refresh((n) => n + 1);
     };
     window.addEventListener("tovarscan:repeat", repeat);
@@ -203,7 +208,8 @@ export function useMarketplaceSearch(
   const states = [extra.halt, ...extra.current.map((r) => r?.state)];
   const waiting = guest.waiting + extra.waiting;
   const current = selected.map((m) => {
-    const primary = guest.page(m), addition = extra.page(m);
+    const primary = automatic ? extra.page(m) : guest.page(m);
+    const addition = automatic ? guest.page(m) : extra.page(m);
     // Keep distinct offers, including the same model from different sellers.
     // Only repeated IDs within the same marketplace represent the same offer.
     const items = new Map((primary?.items ?? []).map((p) => [p.id, p]));
@@ -216,7 +222,7 @@ export function useMarketplaceSearch(
   return {
     offers: q ? current.flat() : local,
     categoryResults: guest.current.some((r) => r?.scope === "category"),
-    live, waiting, active, failed, targets,
+    live, waiting, active, automatic, failed, targets,
     loading: waiting > 0,
     refresh: () => refresh((v) => v + 1),
     status: (m: Marketplace) => {
@@ -377,7 +383,7 @@ export function SourceLinks({
             <div role="status">
               <strong>{status}</strong>
               {search.photoSession && search.scope.length > 0 && (
-                <p>Дополнительно через PriceAPI: {search.scope.join(", ")}</p>
+                <p>{search.automatic ? "Поиск через PriceAPI" : "Дополнительно через PriceAPI"}: {search.scope.join(", ")}</p>
               )}
               {search.expired && (
                 <p>
