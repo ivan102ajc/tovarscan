@@ -46,6 +46,7 @@ try {
       return {text,art:document.querySelector('.promo [data-giraffe]').getBoundingClientRect().width,first:document.querySelector('.product-card').getBoundingClientRect().top,price:document.querySelector('.price').getBoundingClientRect().top};
     },picture.toString('base64'));
     result[width]=visual;
+    assert.ok(visual.price < (width===1440 ? 864 : 810),'price_below_fold');
   }
   result.stage='presentation';
   assert.ok(await p.evaluate(()=>{const art=document.querySelector('.promo [data-giraffe]').getBoundingClientRect(),t=document.querySelector('.promo h1').getBoundingClientRect();return art.width>100 && art.height>100 && art.left>=t.right-5}),'mascot_overlap');
