@@ -8,6 +8,9 @@ for (const [command, ...args] of [['pnpm', 'test'], ['pnpm', 'build'], ['node', 
   report[args[0]] = { exit: res.status, checks: lines.filter(line => /^(?:not ok |✖ |[ℹ#] (?:tests|pass|fail) \d+$|(?:[.\w/-]+)\.tsx?:\d+:\d+$)/u.test(line)).map(l => l.slice(0,125)).slice(0,14) };
   if (res.status !== 0) break;
 }
+const browser = spawnSync('node', ['tests/cloud-browser.mjs'], { encoding:'utf8', timeout:120000 });
+if (browser.status === 0) report.browser=JSON.parse(browser.stdout);
+else report.browser={ status:browser.status, signal:browser.signal };
 const probe = spawnSync('pnpm', ['exec', 'tsx', 'tests/cloud-guest.ts'], { encoding: 'utf8' });
 if (probe.status === 0) report.queries = JSON.parse(probe.stdout);
 mkdirSync('checks', { recursive: true });
