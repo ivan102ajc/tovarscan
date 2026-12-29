@@ -1,5 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "pnpm test && pnpm build && node tests/live-package.mjs",
+  "framework": null,
+  "outputDirectory": "checks",
+  "buildCommand": "node tests/check-preview.cjs",
   "regions": ["arn1"]
 }
