@@ -47,6 +47,9 @@ export function Catalog({
   mode: string;
 }) {
   const router = useRouter();
+  // Only accept pasted links once the submit handler can strip tracking.
+  const [interactive, setInteractive] = useState(false);
+  useEffect(() => setInteractive(true), []);
   const [selected, change] = useState(initial),
     [f, set] = useState<Filters>({
       ...defaults,
@@ -223,6 +226,7 @@ export function Catalog({
           <input
             name="q"
             aria-label="Уточнить запрос"
+            disabled={!interactive}
             maxLength={2000}
             value={refine}
             onChange={(e) => {
@@ -231,7 +235,7 @@ export function Catalog({
             }}
             placeholder="Бренд, модель, характеристика"
           />
-          <button>Уточнить</button>
+          <button type="submit" disabled={!interactive}>Уточнить</button>
         </form>
       </div>
       <div className="results-layout">
