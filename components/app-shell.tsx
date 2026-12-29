@@ -8,8 +8,9 @@ import {
   Bell,
   ChartNoAxesColumn,
   LayoutGrid,
-  ScanSearch,
 } from "lucide-react";
+import { CartProvider, CartLink } from "./cart";
+import { Giraffe } from "./giraffe";
 import { useList, useProducts } from "@/lib/store";
 import { categories, catalogPath, marketplaces } from "@/lib/mock-data";
 import { useAccess } from "./personal-access";
@@ -56,12 +57,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ? catalog
         : marketplaces;
   return (
+    <CartProvider products={allProducts}>
     <Sources.Provider value={{ selected, set, setCatalog }}>
       <header className="site-header">
         <div className="container">
           <div className="header-main">
             <Link className="logo" href="/" aria-label="ТоварСкан — главная">
-              <ScanSearch size={40} strokeWidth={2.2} />
+              <Giraffe portrait />
               ТоварСкан
             </Link>
             <Link className="catalog-button" href={catalogPath("", active)}>
@@ -84,10 +86,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   {n > 0 && <b>{n}</b>}
                 </Link>
               ))}
+              <CartLink current={pathname === "/cart"} />
             </nav>
           </div>
           <div className="categories" aria-label="Категории товаров">
             <Link href={catalogPath("", active)}>Все категории</Link>
+            <Link className="compact-link" href="/history">История</Link>
+            <Link className="compact-link" href="/settings">Уведомления{reached ? ` · ${reached}` : ""}</Link>
             <Link
               className="access-entry"
               href="/catalog#connect"
@@ -130,7 +135,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <footer>
         <div className="container">
           <Link className="logo" href="/">
-            <ScanSearch size={35} />
+            <Giraffe portrait />
             ТоварСкан
           </Link>
           <div>
@@ -148,5 +153,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </footer>
     </Sources.Provider>
+    </CartProvider>
   );
 }
