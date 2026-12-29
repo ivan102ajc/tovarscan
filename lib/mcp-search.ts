@@ -20,7 +20,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 function errorState(value: unknown): SourcePage["state"] {
   const err = isRecord(value) && isRecord(value.error) ? value.error : value;
-  const code = isRecord(err) ? err.code : null;
+  const code = isRecord(err) ? err.code ?? err.status : null;
   if (
     code === 401 ||
     code === 403 ||
@@ -28,23 +28,27 @@ function errorState(value: unknown): SourcePage["state"] {
     code === "unauthorized"
   )
     return "auth";
-  if (
-    code === 402 ||
-    code === 429 ||
-    code === "limit_exceeded" ||
-    code === "rate_limited" ||
-    code === "quota_exceeded"
-  )
-    return "limit";
+  // The provider uses HTTP 429 for two different conditions. Never infer
+  // an empty monthly balance from a transport status or a local throttle.
+  if (code === "quota_exceeded") return "limit";
+  if (code === 402 || code === "no_subscription") return "plan";
+  if (code === 429 || code === "rate_limited" || code === "limit_exceeded")
+    return "busy";
+  if (code === "no_answer" || code === 504 || code === -32001 ||
+      (err instanceof Error && err.name === "TimeoutError")) return "timeout";
   if (code === 202 || (isRecord(value) && value.status === "pending"))
     return "pending";
   return "error";
 }
 type Job =
   { marketplace: Marketplace; query: string; page: number } | PhotoTarget;
-async function request(session: Session, job: Job): Promise<SourcePage> {
+type CheckedPage = SourcePage & { remaining?: number };
+async function request(session: Session, job: Job | null): Promise<CheckedPage> {
   const client = new Client({ name: "tovarscan", version: "1.0.0" });
-  const deadline = AbortSignal.timeout(21000);
+  // Leave room for handshake and a free account check before a slow search.
+  const deadline = AbortSignal.timeout(job ? 75000 : 14000);
+  let transportFailure: SourcePage["state"] | undefined;
+  let checking = true;
   const transport = new StreamableHTTPClientTransport(new URL(resource), {
     requestInit: { headers: { Authorization: `Bearer ${session.access}` } },
     fetch: async (url, init) => {
@@ -60,6 +64,7 @@ async function request(session: Session, job: Job): Promise<SourcePage> {
           ? AbortSignal.any([deadline, init.signal])
           : deadline,
       });
+      if (!response.ok) transportFailure = errorState({ code: response.status });
       if (!response.body) return response;
       let bytes = 0;
       const limited = response.body.pipeThrough(
@@ -71,6 +76,13 @@ async function request(session: Session, job: Job): Promise<SourcePage> {
           },
         }),
       );
+      if (response.status === 429) {
+        // Some transports strip error bodies. Read only the bounded error
+        // code here, without forwarding any account fields to the SDK.
+        const failure = await new Response(limited).json().catch(() => null);
+        if (errorState(failure) === "limit") transportFailure = "limit";
+        return new Response(null, { status: 429 });
+      }
       return new Response(limited, {
         status: response.status,
         headers: response.headers,
@@ -83,7 +95,7 @@ async function request(session: Session, job: Job): Promise<SourcePage> {
   ) {
     const value = await client.callTool({ name, arguments: args }, undefined, {
       signal: deadline,
-      timeout: 18000,
+      timeout: name === "get_account" ? 8000 : 65000,
     });
     let body: unknown = value.structuredContent;
     if (!body && Array.isArray(value.content)) {
@@ -94,27 +106,20 @@ async function request(session: Session, job: Job): Promise<SourcePage> {
     if (value.isError || !isRecord(body) || body.error) throw body;
     return body;
   }
-  async function check(): Promise<SourcePage["state"]> {
-    const info = await call("get_account", {});
-    if (
-      (info.plan !== "free" && info.plan !== "trial") ||
-      info.paid_until != null
-    )
-      return "plan";
-    if (
-      info.active !== true ||
-      typeof info.requests_left !== "number" ||
-      !Number.isSafeInteger(info.requests_left) ||
-      info.requests_left <= 0
-    )
-      return "limit";
-    return "ok";
-  }
   try {
     await client.connect(transport, { timeout: 6000, signal: deadline });
     // A fresh quota check before every uncached call, including pagination and retries.
-    const state = await check();
-    if (state !== "ok") return emptyPage(state);
+    const info = await call("get_account", {});
+    if (typeof info.plan !== "string" || typeof info.active !== "boolean")
+      return emptyPage("unverified");
+    if (!info.active || (info.plan !== "free" && info.plan !== "trial") || info.paid_until != null)
+      return emptyPage("plan");
+    const remaining = info.requests_left;
+    if (typeof remaining !== "number" || !Number.isSafeInteger(remaining) || remaining < 0)
+      return emptyPage("unverified");
+    if (!job) return { ...emptyPage(remaining ? "ok" : "limit"), remaining };
+    if (!remaining) return emptyPage("limit");
+    checking = false;
     const m = job.marketplace;
     const data =
       "productUrl" in job
@@ -150,9 +155,24 @@ async function request(session: Session, job: Job): Promise<SourcePage> {
       result.cost = data.cost;
     return result;
   } catch (e) {
-    return emptyPage(errorState(e));
+    const state = deadline.aborted ? "timeout" : transportFailure ?? errorState(e);
+    return emptyPage(checking && state === "error" ? "unverified" : state);
   } finally {
     await client.close().catch(() => {});
+  }
+}
+// No account data is cached or sent to the browser beyond state and count.
+const balances = new Map<string, Promise<CheckedPage>>();
+export async function readBalance(session: Session) {
+  const prior = balances.get(session.sid);
+  if (!prior && balances.size >= 12) return { state: "busy" };
+  const task = prior ?? request(session, null);
+  if (!prior) balances.set(session.sid, task);
+  try {
+    const { state, remaining } = await task;
+    return remaining === undefined ? { state } : { state, remaining };
+  } finally {
+    if (balances.get(session.sid) === task) balances.delete(session.sid);
   }
 }
 export async function searchPersonal(
@@ -175,7 +195,7 @@ async function cached(session: Session, job: Job) {
   const work = pending.get(id);
   if (work) return { ...(await work), cost: 0 };
   while (starts.length && starts[0] <= now - 60000) starts.shift();
-  if (starts.length >= 60 || pending.size >= 20) return emptyPage("limit");
+  if (starts.length >= 60 || pending.size >= 20) return emptyPage("busy");
   starts.push(now);
   const task = request(session, job).catch(() => emptyPage("error"));
   pending.set(id, task);

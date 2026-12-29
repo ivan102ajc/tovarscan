@@ -4,7 +4,7 @@ import { searchPersonal, loadPhoto } from "@/lib/mcp-search";
 import { emptyPage } from "@/lib/priceapi";
 import { createProvider } from "@/lib/priceapi";
 export const runtime = "nodejs";
-export const maxDuration = 25;
+export const maxDuration = 80;
 const provider = createProvider({
   PRICEAPI_ENABLED: process.env.VERCEL
     ? undefined
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
       typeof q !== "string" ||
       !q.trim() ||
       q.length > 160 ||
-      /[\u0000-\u001f]/.test(q) ||
+      /[^@-^_]/.test(q) ||
       !Number.isInteger(page) ||
       page < 1 ||
       page > 50

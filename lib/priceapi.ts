@@ -26,6 +26,9 @@ export type SourcePage = {
     | "error"
     | "disabled"
     | "pending"
+    | "busy"
+    | "timeout"
+    | "unverified"
     | "limit"
     | "auth"
     | "plan";

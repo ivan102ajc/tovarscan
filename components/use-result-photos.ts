@@ -90,7 +90,7 @@ export function useResultPhotos(
         const result: SourcePage = await response.json();
         if (controller.signal.aborted || tasks.current !== q) return;
         if (result.cost) count((n) => n + result.cost!);
-        if (["limit", "plan", "auth"].includes(result.state)) {
+        if (["limit", "plan", "auth", "unverified", "busy"].includes(result.state)) {
           q.blocked = true;
           stop(true);
           return;

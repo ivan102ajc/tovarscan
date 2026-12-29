@@ -250,6 +250,7 @@ test("При положительном остатке временные огр
       if (params?.name === "search_products") {
         searches++;
         if (typeof fault === "number") return new Response(null, { status: fault });
+        if (fault === "http-quota") return Response.json({ error: { code: "quota_exceeded" } }, { status: 429 });
         const body = fault === "pending" ? { status: "pending" } : { error: { code: fault } };
         return Response.json({ jsonrpc: "2.0", id, result: {
           isError: fault !== "pending", content: [{ type: "text", text: JSON.stringify(body) }],
@@ -263,7 +264,7 @@ test("При положительном остатке временные огр
     new Request(root, { headers: { cookie } }),
   )).json();
   for (const [code, state] of [["rate_limited", "busy"], [429, "busy"], ["quota_exceeded", "limit"],
-    ["no_subscription", "plan"], ["invalid_key", "auth"], ["pending", "pending"], ["no_answer", "timeout"]]) {
+    ["http-quota", "limit"], ["no_subscription", "plan"], ["invalid_key", "auth"], ["pending", "pending"], ["no_answer", "timeout"]]) {
     fault = code;
     const before = searches;
     assert.equal((await send(sid, cookie)).state, state, String(code));
