@@ -36,6 +36,8 @@ const test=async()=>{
     writeFileSync(file,text,{flag:'wx'});
     const res=spawnSync(process.execPath,[file],{encoding:'utf8',timeout:85000,env:{...env,LD_LIBRARY_PATH:process.env.LD_LIBRARY_PATH||'',FONTCONFIG_PATH:process.env.FONTCONFIG_PATH||''}});
     report.fixtureExit=res.status;report.completed=res.stdout.includes('✓');
+    report.batches=[...res.stdout.matchAll(/batch=(\d+)/g)].map(m=>Number(m[1]));
+    if(res.stderr.includes('waitForRequest'))report.noRepeat=true;
     report.auto=res.stdout.includes('AUTO_OK');report.notRemembered=res.stderr.includes('AUTOMATIC_NOT_REMEMBERED');
     if(res.status!==0)report.failure={kind:res.stderr.match(/(TimeoutError|AssertionError|ECONNREFUSED|TypeError|SyntaxError|ERR_MODULE_NOT_FOUND|browserType.launch|ReferenceError|ERR_[A-Z_]+)/)?.[0],lines:[...res.stderr.matchAll(/isolated-mobile.mjs:(\d+)/g)].map(m=>m[1]).slice(0,6),expand:res.stderr.includes('Расширить поиск')};
     unlinkSync(file);

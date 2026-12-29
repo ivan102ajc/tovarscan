@@ -398,6 +398,7 @@ for (const type of [chromium, webkit]) {
     };
     const expectSearch = async (query, expected) => {
       await l('[data-personal-pending="0"]').waitFor();
+      console.log(`batch=${sent.length}`);
       assert.deepEqual(sent.map((r) => r.marketplace).sort(), [...expected].sort());
       assert.ok(sent.every((r) => r.query === query && r.session && r.page === 1 && !r.photo));
       assert.ok(await p.evaluate((sid) => !JSON.stringify(sessionStorage).includes(sid), sent[0].session));
@@ -406,13 +407,24 @@ for (const type of [chromium, webkit]) {
     await submit("часы");
     await expectSearch("часы", markets);
     assert.ok(await l(`[data-offer="${example.id}"]`).isVisible());
-    await submit("часы");
+    // The URL and the previous idle marker do not change on a repeat.
+    // Observe the next request before waiting for this batch to finish.
+    await Promise.all([
+      p.waitForRequest((r) => new URL(r.url()).pathname === "/api/search"),
+      submit("часы"),
+    ]);
     await expectSearch("часы", markets);
     await activate(button("Исключить Ozon"));
     await l('.refinement input[name="q"]').fill("часы Casio");
     await activate(button("Уточнить"));
     await p.waitForURL((u) => u.searchParams.get("q") === "часы Casio");
     await expectSearch("часы Casio", markets.filter((m) => m !== "Ozon"));
+    await field.fill("https://www.ozon.ru/search/?text=casio&utm_source=tab-test");
+    await activate(button("Найти"));
+    await p.waitForURL((u) => u.searchParams.get("q") === "casio");
+    await l('[data-live-pending="0"]').waitFor();
+    assert.ok(!p.url().includes("tab-test"));
+    assert.equal(sent.length, 0);
     await p.goto(browse);
     await l('[data-live-pending="0"]').waitFor();
     await openSettings();
