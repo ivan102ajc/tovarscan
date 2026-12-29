@@ -108,6 +108,15 @@ export function PersonalAccess({ children }: { children: ReactNode }) {
   );
 }
 type AccountQuery = { q: string; selected: Marketplace[] };
+// The only registered callback is on the primary domain. Never send a
+// session or a bearer token between deployments, only the clean search.
+export function connectUrl(q: string, selected: Marketplace[]) {
+  const url = new URL("/catalog", "https://tovarscan.vercel.app");
+  if (q) url.searchParams.set("q", q);
+  if (selected.length) url.searchParams.set("sources", selected.join(","));
+  url.hash = "connect";
+  return url.href;
+}
 export function AccountForm({
   q,
   selected,
@@ -157,10 +166,8 @@ export function ConnectionActions({
     return (
       <a
         className="access-copy underline"
-        href={
-          "https://tovarscan.vercel.app/catalog?" +
-          new URLSearchParams({ q, sources: selected.join(",") })
-        }
+        href={connectUrl(q, selected)}
+        rel="noreferrer"
       >
         Открыть поиск на основном сайте
       </a>
@@ -183,6 +190,13 @@ export function ConnectionActions({
       {warning && (
         <p role="alert" className="access-warning">
           {warning}
+        </p>
+      )}
+      {!connected && (
+        <p className="access-copy">
+          {q && <>Запрос «{q}» и выбранные площадки сохранятся. </>}
+          Войдите в PriceAPI или зарегистрируйтесь, подтвердите почту и вернитесь сюда для входа.
+          После входа нажмите «Искать через PriceAPI». Учитывается только ваш бесплатный лимит.
         </p>
       )}
       <div className="access-row">
@@ -215,7 +229,7 @@ export function ConnectionActions({
             checked={auto}
             onChange={(e) => setAuto(e.target.checked)}
           />
-          Искать сразу при отправке запроса в этой вкладке
+          Использовать бесплатный лимит при каждой отправке нового запроса в этой вкладке
         </label>
       )}
       {connected && (
@@ -232,7 +246,7 @@ export function ConnectionActions({
       <p className="access-copy">
         {connected
           ? "Используется бесплатный лимит PriceAPI. Каждая площадка, повтор и новая страница расходуют его отдельно."
-          : "Каталог работает без регистрации. По желанию можно подключить дополнительные результаты через свой бесплатный лимит PriceAPI."}
+          : "Обычный поиск работает без входа. Если тариф платный, неизвестен или лимит закончился, дополнительные запросы не отправляются."}
       </p>
     </div>
   );

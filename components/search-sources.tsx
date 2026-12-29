@@ -8,27 +8,16 @@ import { refreshPinned, withSavedImages } from "@/lib/store";
 import { ConnectionActions, useAccess } from "./personal-access";
 import { remoteQuery } from "@/lib/search";
 
-// Catalog is keyed by its URL. Only user-selected sources are contacted, never on prefetch.
+// Catalog is keyed by its URL. Guest and personal pages have separate cursors.
 type Loaded = Omit<SourcePage, "state"> & {
   state: SourcePage["state"] | "loading";
   page: number;
 };
 type Sources = Partial<Record<Marketplace, Loaded>>;
-export function useMarketplaceSearch(
-  query: string,
-  selected: Marketplace[],
-  enabled: boolean,
-  local: Product[],
-) {
-  const q = remoteQuery(query);
-  const access = useAccess();
-  const [armed, arm] = useState("");
+function useFeed(q: string, selected: Marketplace[], mode: string, revision: number) {
   const [spent, account] = useState(0);
-  const personal = !!access.sid && armed === access.sid;
-  const active = (enabled || personal) && !!q;
-  const live = !!q && !active;
-  const mode = personal ? access.sid : enabled ? "test" : "public";
-  const [revision, refresh] = useState(0);
+  const live = mode === "public";
+  const personal = !live && mode !== "test";
   const [loadedMode, setMode] = useState(mode);
   const [results, update] = useState<Sources>({});
   const [tickets, setTickets] = useState<Record<string, string>>({});
@@ -43,16 +32,6 @@ export function useMarketplaceSearch(
       running.current.clear();
     };
   }, [mode, q, revision]);
-  useEffect(() => {
-    const repeat = () => {
-      if (live) refresh((v) => v + 1);
-    };
-    window.addEventListener("tovarscan:repeat", repeat);
-    return () => window.removeEventListener("tovarscan:repeat", repeat);
-  }, [live]);
-  useEffect(() => {
-    if (q && access.sid && access.take(query, selected)) arm(access.sid);
-  }, [query, selected, access, q]);
   async function load(m: Marketplace, page: number) {
     if (!q || running.current.has(m) || loadedMode !== mode) return;
     const abort = new AbortController();
@@ -76,7 +55,7 @@ export function useMarketplaceSearch(
           query: q,
           page,
           ...(resume ? { resume } : {}),
-          ...(personal ? { session: access.sid } : {}),
+          ...(personal ? { session: mode } : {}),
         }),
         signal: AbortSignal.any([abort.signal, deadline]),
       });
@@ -125,7 +104,6 @@ export function useMarketplaceSearch(
   const waiting = q
     ? current.filter((r) => !r || r.state === "loading").length
     : 0;
-  const loading = waiting > 0;
   const more = selected.filter((m) => results[m]?.more);
   const failed = q
     ? selected.filter((m, i) => {
@@ -133,33 +111,9 @@ export function useMarketplaceSearch(
         return r && !["loading", "ok", "partial"].includes(r.state);
       })
     : [];
-  const states = current.map((v) => v?.state);
-  const offers = q ? current.flatMap((r) => r?.items || []) : local;
   return {
-    offers,
-    categoryResults: live && current.some((r) => r?.scope === "category"),
-    live,
-    waiting,
-    refresh: () => refresh((v) => v + 1),
-    status: (m: Marketplace) => {
-      const r = results[m];
-      if (!r || r.state === "loading") return "…";
-      return failed.includes(m) ? "нет ответа" : String(r.items.length);
-    },
-    tickets,
-    photoSession: personal ? access.sid : "",
-    spent,
-    canStart: !active && !!q,
-    start: () => arm(access.sid),
-    expired: states.includes("auth"),
-    blocked: states.includes("plan"),
-    limited: states.includes("limit"),
-    pending: states.includes("pending"),
-    active,
-    loading,
-    failed,
-    partial: active && current.some((r) => r?.state === "partial"),
-    more,
+    current, waiting, failed, tickets, spent, more,
+    page: (m: Marketplace) => current[selected.indexOf(m)],
     loadMore: () => more.forEach((m) => {
       const result = results[m]!;
       void load(m, result.nextPage ?? result.page + 1);
@@ -170,6 +124,89 @@ export function useMarketplaceSearch(
           ["pending", "error", "partial"].includes(results[m]!.state),
         )
         .forEach((m) => void load(m, results[m]!.page)),
+  };
+}
+export function useMarketplaceSearch(
+  query: string,
+  selected: Marketplace[],
+  enabled: boolean,
+  local: Product[],
+) {
+  const q = remoteQuery(query);
+  const access = useAccess();
+  const [revision, refresh] = useState(0);
+  const [grant, setGrant] = useState<{ sid: string; markets: Marketplace[] }>();
+  const personal = !!access.sid && grant?.sid === access.sid && !!q;
+  const active = (enabled || personal) && !!q;
+  const live = !!q && !active;
+  const guest = useFeed(enabled ? "" : q, selected, "public", revision);
+  // Only sites with no cards, an unfinished response or a limited section
+  // need the personal service. Never add sites to a grant when filters change.
+  const targets = selected.filter((m) => {
+    const r = guest.page(m);
+    return !r?.items.length || r.scope === "category" || r.state === "partial";
+  });
+  const scope = enabled ? selected : selected.filter((m) => personal && grant?.markets.includes(m));
+  const extra = useFeed(active ? q : "", scope, personal ? access.sid : "test", revision);
+  const start = () => {
+    if (access.sid && targets.length && !active && q)
+      setGrant({ sid: access.sid, markets: targets });
+  };
+  useEffect(() => {
+    if (grant && grant.sid !== access.sid) setGrant(undefined);
+    if (!active && q && access.sid && access.take(query, selected)) start();
+  }, [query, selected, access, q, active, grant]);
+  useEffect(() => {
+    const repeat = () => {
+      if (enabled || !q) return;
+      setGrant(access.sid && access.take(query, selected)
+        ? { sid: access.sid, markets: selected } : undefined);
+      refresh((n) => n + 1);
+    };
+    window.addEventListener("tovarscan:repeat", repeat);
+    return () => window.removeEventListener("tovarscan:repeat", repeat);
+  }, [access, query, selected, enabled, q]);
+  const states = extra.current.map((r) => r?.state);
+  const waiting = guest.waiting + extra.waiting;
+  const current = selected.map((m) => {
+    const primary = guest.page(m), addition = extra.page(m);
+    // Keep distinct offers, including the same model from different sellers.
+    // Only repeated IDs within the same marketplace represent the same offer.
+    const items = new Map((primary?.items ?? []).map((p) => [p.id, p]));
+    for (const p of addition?.items ?? []) if (!items.has(p.id)) items.set(p.id, p);
+    return [...items.values()];
+  });
+  const failed = selected.filter((m) => scope.includes(m)
+    ? extra.failed.includes(m) && !guest.page(m)?.items.length
+    : guest.failed.includes(m));
+  return {
+    offers: q ? current.flat() : local,
+    categoryResults: guest.current.some((r) => r?.scope === "category"),
+    live, waiting, active, failed, targets,
+    loading: waiting > 0,
+    refresh: () => refresh((v) => v + 1),
+    status: (m: Marketplace) => {
+      const r = scope.includes(m) ? extra.page(m) : guest.page(m);
+      if (!r || r.state === "loading") return "…";
+      return failed.includes(m) ? "нет ответа" : String(current[selected.indexOf(m)].length);
+    },
+    tickets: extra.tickets,
+    photoSession: personal ? access.sid : "",
+    spent: extra.spent,
+    canStart: live && targets.length > 0,
+    start,
+    expired: states.includes("auth"),
+    blocked: states.includes("plan"),
+    limited: states.includes("limit") || (!active && guest.current.some((r) => r?.state === "limit")),
+    pending: states.includes("pending"),
+    partial: states.includes("partial"),
+    providerFailed: extra.failed,
+    scope,
+    more: guest.more,
+    loadMore: guest.loadMore,
+    extraMore: extra.more,
+    loadExtra: extra.loadMore,
+    retry: active ? extra.retry : guest.retry,
   };
 }
 export function SourceLinks({
@@ -203,8 +240,10 @@ export function SourceLinks({
       url.pathname + url.search + url.hash,
     );
   }, [connection]);
-  const { active, failed, loading, partial, retry } = search;
-  const unavailable = failed.length === selected.length;
+  const { active, loading, partial, retry } = search;
+  const access = useAccess();
+  const failed = active ? search.providerFailed : search.failed;
+  const unavailable = failed.length === selected.length && empty;
   const status =
     !active && !search.live
       ? "В сохранённой подборке совпадений нет"
@@ -268,6 +307,18 @@ export function SourceLinks({
             togglePhotos={photos.toggle}
             expired={search.expired}
           />
+          {access.sid && search.canStart && (
+            <button
+              className="button button-dark"
+              type="button"
+              onClick={() => {
+                dialog.current?.close();
+                search.start();
+              }}
+            >
+              Дополнить выдачу через PriceAPI
+            </button>
+          )}
           {!showEmpty && shortcuts && (
             <div className="other-markets">
               <h3>Открыть поиск на сайте площадки</h3>
@@ -285,6 +336,9 @@ export function SourceLinks({
             <Search size={17} aria-hidden="true" />
             <div role="status">
               <strong>{status}</strong>
+              {search.photoSession && search.scope.length > 0 && (
+                <p>Дополнительно через PriceAPI: {search.scope.join(", ")}</p>
+              )}
               {search.expired && (
                 <p>
                   Сеанс завершён.{" "}
@@ -297,7 +351,7 @@ export function SourceLinks({
                 </p>
               )}
               {search.blocked && (
-                <p>Бесплатный тариф не подтверждён. Поиск остановлен.</p>
+                <p>Бесплатный тариф не подтверждён. Поиск через PriceAPI остановлен.</p>
               )}
               {search.limited && (
                 <p>Достигнут лимит. Новые запросы приостановлены.</p>
@@ -329,9 +383,11 @@ export function SourceLinks({
               )}
               {failed.length > 0 && (!search.live || !showEmpty) && (
                 <p>
-                  Нет ответа: {failed.join(", ")}.{" "}
+                  {search.photoSession && "PriceAPI · "}Нет ответа: {failed.join(", ")}.{" "}
                   {!search.expired && !search.blocked && !search.limited && (
-                    <button onClick={retry}>Повторить поиск</button>
+                    <button onClick={retry}>
+                      {search.photoSession ? "Повторить через PriceAPI · бесплатный лимит" : "Повторить поиск"}
+                    </button>
                   )}
                 </p>
               )}

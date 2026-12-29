@@ -18,7 +18,7 @@ async function probe(){
       if(a.status===200)report.loginForm=/type=["']password/.test(await a.text());
       else if(a.headers.has('location')){const v=new URL(a.headers.get('location'),u);report.loginRedirect=v.origin===u.origin && v.pathname==='/login'}
     })(),
-    (async()=>{const r=await get('https://priceapi.ru/v1/sites');report.sitesHTTP=r.status;if(!r.ok)return;const data=await r.json();const rows=Array.isArray(data)?data:data.sites;report.sites=Array.isArray(rows)?rows.filter(x=>['wildberries.ru','ozon.ru','market.yandex.ru','aliexpress.ru','megamarket.ru'].includes(x.site||x.domain||x)).map(x=>[x.site||x.domain||x,x.search??x.supports_search??null]):Object.keys(data).slice(0,6);})(),
+    (async()=>{const r=await get('https://priceapi.ru/v1/sites');report.sitesHTTP=r.status;if(!r.ok)return;const data=await r.json();const rows=Array.isArray(data)?data:data.search||data.sites;report.sites=Array.isArray(rows)?rows.filter(x=>['wildberries.ru','ozon.ru','market.yandex.ru','aliexpress.ru','megamarket.ru'].includes(x.site||x.domain||x)).map(x=>[x.site||x.domain||x,x.search??x.supports_search??null]):Object.keys(rows||{}).filter(x=>['wildberries.ru','ozon.ru','market.yandex.ru','aliexpress.ru','megamarket.ru'].includes(x));})(),
     (async()=>{const r=await get('https://priceapi.ru/register');report.register=r.status===200&&/Зарегистрироваться/.test(await r.text());})(),
     (async()=>{const r=await get('https://tovarscan-tovarscan.onreza.app/api/priceapi');report.other=r.status;if(r.ok)report.otherEnabled=(await r.json()).supported===true})()
   ]);report.probes=checks.map(c=>c.status);
