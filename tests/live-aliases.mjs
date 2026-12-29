@@ -20,7 +20,7 @@ async function probe(host,q){
  const {marketplace:m,query}=res.request().postDataJSON();
  const v=await res.json();const items=v.items??[];
  row.sites[m]=[query===q?v.state:'wrong',v.reason||v.scope||'-',items.length,!!v.more];
- for(const a of items)sellers.set(a.id,a.url);
+ for(const a of items)sellers.set(a.id,a.productUrl);
  })().catch(()=>{row.invalid=true}))});
  await p.goto(host+'/',{waitUntil:'domcontentloaded'});
  stage='submit';await p.locator('header input[name=q]').fill(q);await p.getByRole('button',{name:'Найти',exact:true}).click();
@@ -35,10 +35,24 @@ async function probe(host,q){
  const decoded=(await Promise.all(imgs.map(decode))).filter(Boolean).length;
  const urls=a.map(n=>n.closest('a')||n.querySelector('a')).filter(Boolean).map(n=>new URL(n.href).pathname);
  const links=[...document.querySelectorAll('a[data-search-market],.source-pill a')];
- const matches=a.filter(n=>q==='часы'?/час(ы|ов|ики)|watch|хронометр/i.test(n.innerText):q==='577312866'||q.split(' ').every(s=>n.innerText.toLowerCase().includes(s.toLowerCase()))).length;
+ const matches=a.filter(n=>q==='часы'?/час(ы|ов|ики)|watch|хронометр/i.test(n.textContent):q==='577312866'||q.split(' ').every(s=>n.textContent.toLowerCase().includes(s.toLowerCase()))).length;
  return {unique:new Set(urls).size,matches,priced:[...document.querySelectorAll('article .price:not(.unquoted) strong')].filter(n=>/\d/.test(n.innerText)).length,visible,decoded,first:a[0]?.innerText.slice(0,70),links:links.filter(n=>decodeURIComponent(n.href.replaceAll('+',' ')).includes(q)).length};
  },q));
  if(q==='часы'){
+ row.captions=await p.locator('.product-title').evaluateAll(as=>as.map(n=>n.textContent.slice(0,55)));
+ if(row.unique){
+  const first=p.locator('.product-title').first();const url=new URL(await first.getAttribute('href'),host);
+  const id=await first.evaluate(a=>a.closest('[data-offer]')?.dataset.offer);
+  if(url.origin===host && sellers.has(id)){
+   const other=await b.newContext();
+   try{await other.route('**/api/search*',r=>{row.metered++;return r.abort()});
+    const detail=await other.newPage();detail.setDefaultTimeout(12500);
+    await detail.goto(url.href,{waitUntil:'domcontentloaded'});
+    const seller=await detail.locator('.detail-content a[target=_blank]').first().getAttribute('href');
+    row.sameSeller=seller===sellers.get(id);
+   }catch(e){row.detail=e.name}finally{await other.close()}
+  }
+ }
  stage='account';await p.locator('.access-entry').click();await p.locator('dialog[open]#connect').waitFor();
  row.login=await p.getByRole('button',{name:'Войти через PriceAPI'}).isVisible();
  const a=p.locator('dialog#connect a[href^="https://tovarscan.vercel.app/catalog"]');

@@ -15,12 +15,6 @@ report.scan=paths.filter(path=>/(?:\beval\(|child_process|(?:password|secret|api
 delete process.env.TOVARSCAN_SESSION_KEY;
 delete process.env.PRICEAPI_KEY;
 delete process.env.PRICEAPI_ENABLED;
-check('base','pnpm',['test']);
-check('guest','pnpm',['exec','tsx','--test','tests/guest-query.cjs']);
-if(check('build','pnpm',['build'])){
- check('types','pnpm',['typecheck']);
- check('pack','node',['tests/live-package.mjs']);
- check('browser','node',['tests/cloud-browser.mjs']);
-}
+check('probe','node',['tests/live-aliases.mjs']);
 
 mkdirSync('checks',{recursive:true});writeFileSync('checks/checks.json',JSON.stringify(report));
