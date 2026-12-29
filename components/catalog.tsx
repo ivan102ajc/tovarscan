@@ -171,6 +171,9 @@ export function Catalog({
               </button>
             )}
           </div>
+          {search.categoryResults && (
+            <p className="muted">Яндекс Маркет: поиск в открытом разделе, не по всему каталогу.</p>
+          )}
           {raw !== query && (
             <p className="muted">
               Исправили запрос «{raw}» на «{query}»

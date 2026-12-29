@@ -61,7 +61,7 @@ export function useMarketplaceSearch(
     const deadline = AbortSignal.timeout(live ? 24000 : 30000);
     update((old) => ({
       ...old,
-      [m]: { state: "loading", page, items, more: false },
+      [m]: { state: "loading", page, items, more: false, scope: page > 1 ? old[m]?.scope : undefined },
     }));
     let response: SourcePage;
     try {
@@ -96,7 +96,10 @@ export function useMarketplaceSearch(
     const next = new Map([...items, ...response.items].map((p) => [p.id, p]));
     update((old) => ({
       ...old,
-      [m]: { ...response, page, items: [...next.values()] },
+      [m]: {
+        ...response, page, items: [...next.values()],
+        scope: response.scope ?? (page > 1 ? old[m]?.scope : undefined),
+      },
     }));
   }
   useEffect(() => {
@@ -131,6 +134,7 @@ export function useMarketplaceSearch(
   const offers = q ? current.flatMap((r) => r?.items || []) : local;
   return {
     offers,
+    categoryResults: live && current.some((r) => r?.scope === "category"),
     live,
     waiting,
     refresh: () => refresh((v) => v + 1),

@@ -1,7 +1,8 @@
 import { marketplaceSearch } from "./market-links";
 import type { SourcePage } from "./priceapi";
 import type { Marketplace } from "./types";
-import { parseCategory } from "./public-catalog";
+import { categoryUrl, parseCategory } from "./public-catalog";
+import { liveCategory } from "./live-category";
 import { fetchWb } from "./wb-guest";
 import {
   pageOf,
@@ -41,7 +42,10 @@ async function request(
   get: typeof fetch,
   document: (url: string) => Promise<string>,
 ): Promise<SourcePage> {
-  let url = marketplaceSearch(m, q) + (page > 1 ? `&page=${page}` : "");
+  const section = m === "Яндекс Маркет" ? liveCategory(q) : undefined;
+  let url = section
+    ? categoryUrl(section.slug) + (page > 1 ? `?page=${page}` : "")
+    : marketplaceSearch(m, q) + (page > 1 ? `&page=${page}` : "");
   if (m === "AliExpress Россия" && useAliBrowser)
     return parseAli(await document(url), q, page);
   if (m === "Wildberries") {
@@ -72,7 +76,7 @@ async function request(
     redirect: "manual",
     cache: "no-store",
     credentials: "omit",
-    headers: { "Accept-Language": "ru-RU,ru;q=0.9" },
+    headers: section ? undefined : { "Accept-Language": "ru-RU,ru;q=0.9" },
     signal: AbortSignal.timeout(9000),
   });
   const type = m === "Wildberries" ? "application/json" : "text/html";
@@ -106,8 +110,17 @@ async function request(
     );
     if (pagination ? Number(pagination[3]) !== page : page !== 1)
       return unavailable();
+    const offers = parseCategory(html, section?.category ?? "");
+    if (section && offers.length) {
+      return {
+        scope: "category",
+        state: "ok",
+        items: offers.filter(section.matches),
+        more: pagination?.[2] === "true",
+      };
+    }
     return pageOf(
-      parseCategory(html, ""),
+      offers,
       pagination?.[2] === "true",
       pagination?.[1] === "0" &&
         pagination[2] === "false" &&

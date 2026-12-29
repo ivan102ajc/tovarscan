@@ -6,6 +6,7 @@ import type { Marketplace, Product } from "./types";
 import { siteFor, productNumber, isPhoto } from "./market-links";
 
 export type SourcePage = {
+  scope?: "category";
   reason?:
     | "challenge"
     | "denied"
