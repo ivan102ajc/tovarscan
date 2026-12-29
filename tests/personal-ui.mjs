@@ -76,6 +76,7 @@ for (const type of [chromium, webkit]) {
     const p = await context.newPage();
     p.setDefaultTimeout(7500);
     p.on("pageerror", (e) => errors.push(e.message));
+    let example;
     await context.route("**/*", async (route) => {
       const r = route.request(),
         u = new URL(r.url());
@@ -92,7 +93,10 @@ for (const type of [chromium, webkit]) {
       if (u.origin === host) {
         if (u.pathname === "/api/live") return route.abort();
         if (u.pathname === "/api/search") requests.push(r.postDataJSON());
-        return route.fulfill(await local(r, context));
+        const reply = await local(r, context);
+        if (u.pathname === "/api/search" && r.postDataJSON().query === "проверка фото")
+          example = JSON.parse(reply.body.toString()).items[0];
+        return route.fulfill(reply);
       }
       if (
         u.origin === "https://priceapi.ru" &&
@@ -149,6 +153,16 @@ for (const type of [chromium, webkit]) {
       await activate(l(".access-entry"));
       await settings.waitFor();
     };
+    // Opening the optional extension must keep the actual query and not spend quota.
+    await p.goto(browse);
+    await l('[data-live-pending="0"]').waitFor();
+    await activate(button("Расширить поиск"));
+    await settings.waitFor();
+    assert.equal(await settings.getByRole("link", { name: "Регистрация" }).getAttribute("href"), "https://priceapi.ru/register");
+    assert.equal(await settings.locator('input[name=q]').inputValue(), sample.query);
+    assert.equal(await settings.locator('input[name=sources]').inputValue(), "Wildberries,Ozon");
+    assert.equal(requests.length, 0);
+    await activate(button("Закрыть настройки поиска"));
     await context.addCookies([
       {
         name: "__Host-ts-session",
@@ -301,6 +315,27 @@ for (const type of [chromium, webkit]) {
     await verifyPhoto(firstPhoto);
     await p.waitForLoadState("networkidle");
     assert.equal(requests.filter((r) => r.photo).length, photos.length);
+    // Replay the complete record from the offline transport, not a raw
+    // snapshot: only the missing marketplace should use the extra search.
+    assert.equal(example.marketplace, "Ozon");
+    const replay = async (route) => {
+      if (route.request().postDataJSON().marketplace !== "Ozon") return route.abort();
+      return route.fulfill({ json: { state: "ok", more: false, items: [example] } });
+    };
+    await context.route("**/api/live", replay);
+    await p.goto(browse);
+    await l('[data-live-pending="0"]').waitFor();
+    await l(`[data-offer="${example.id}"]`).waitFor();
+    const previous = requests.length;
+    await activate(button("Искать через PriceAPI"));
+    await l('[data-personal-pending="0"]').waitFor();
+    assert.deepEqual(requests.slice(previous).map((r) => r.marketplace), ["Wildberries"]);
+    assert.ok(await l(`[data-offer="${example.id}"]`).isVisible());
+    assert.ok(await l("[data-offer]").count() > 1);
+    await context.unroute("**/api/live", replay);
+    await p.reload();
+    await button("Искать через PriceAPI").waitFor();
+    assert.equal(requests.length, previous + 1);
     const before = requests.length;
     await openSettings();
     await activate(button("Выйти из PriceAPI"));

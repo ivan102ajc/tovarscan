@@ -1,7 +1,7 @@
 "use client";
 import { invalidEntry, marketplaceSearch, searchEntry } from "@/lib/market-links";
 import { Sources } from "./app-shell";
-import { useAccess } from "./personal-access";
+import { connectUrl, useAccess } from "./personal-access";
 import { useContext, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -164,19 +164,44 @@ export function Catalog({
                 Искать на площадках
               </Link>
             )}
-            {access.sid && search.canStart && selected.length > 0 && (
+            {access.ready && search.canStart && !access.sid && (
+              access.supported ? (
+                <button
+                  type="button"
+                  className="search-now"
+                  aria-haspopup="dialog"
+                  aria-controls="connect"
+                  onClick={() => document.querySelector<HTMLDialogElement>("dialog#connect")?.showModal()}
+                >
+                  <Search size={16} aria-hidden="true" /> Расширить поиск
+                </button>
+              ) : (
+                <a className="search-now" href={connectUrl(raw, selected)} rel="noreferrer">
+                  Расширить поиск ↗
+                </a>
+              )
+            )}
+            {access.sid && search.canStart && (
               <button
                 type="button"
                 className="search-now"
+                aria-describedby="personal-scope"
                 onClick={search.start}
               >
                 <Search size={16} aria-hidden="true" /> Искать через PriceAPI
               </button>
             )}
           </div>
+          {access.sid && search.canStart && (
+            <p className="muted" id="personal-scope">
+              {connection === "ready" && "Вы вошли. "}
+              Бесплатный лимит PriceAPI: {search.targets.join(", ")}.
+              {photos.enabled && " Для недостающих фото — до 6 дополнительных запросов."}
+            </p>
+          )}
           {search.categoryResults && (
             <p className="muted">
-              Яндекс Маркет: показаны результаты из открытого раздела.{" "}
+              Яндекс Маркет: часть выдачи — из открытого раздела.{" "}
               <a className="underline" data-full-search="yandex"
                 href={marketplaceSearch("Яндекс Маркет", raw)}
                 target="_blank" rel="noopener noreferrer">
@@ -214,8 +239,8 @@ export function Catalog({
             if (fromLink) edit(text);
             const path =
               catalogPath(text, sources) + (demo ? "&demo=1" : "");
-            if (path === location.pathname + location.search && search.live)
-              search.refresh();
+            if (path === location.pathname + location.search && (search.live || search.active))
+              window.dispatchEvent(new Event("tovarscan:repeat"));
             else router.push(path);
           }}
         >
@@ -291,9 +316,10 @@ export function Catalog({
           <div
             className="selected"
             data-live-pending={search.live ? search.waiting : undefined}
+            data-personal-pending={search.photoSession ? search.waiting : undefined}
           >
             {selected.map((m) => {
-              const direct = search.live && search.failed.includes(m) && offers.length > 0;
+              const direct = (search.live || search.active) && search.failed.includes(m) && offers.length > 0;
               return (
                 <span className="source-pill" key={m}>
                   {direct && (
@@ -314,7 +340,7 @@ export function Catalog({
                     onClick={() => change(selected.filter((x) => x !== m))}
                   >
                     {!direct && m}
-                    {!direct && search.live && <small>{search.status(m)}</small>}
+                    {!direct && (search.live || search.active) && <small>{search.status(m)}</small>}
                     <X size={13} />
                   </button>
                 </span>
@@ -416,6 +442,15 @@ export function Catalog({
                 Повторить поиск
               </button>
             </div>
+          )}
+          {search.extraMore.length > 0 && !search.expired && !search.blocked && !search.limited && (
+            <button
+              type="button"
+              className="button button-outline show-more"
+              onClick={search.loadExtra}
+            >
+              {search.photoSession ? "Показать ещё через PriceAPI · бесплатный лимит" : "Показать ещё"}
+            </button>
           )}
           {search.more.length > 0 && (
             <button
