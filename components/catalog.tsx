@@ -103,7 +103,7 @@ export function Catalog({
     results,
     search.photoSession,
     search.tickets,
-    search.expired || search.blocked || search.limited || search.unverified || search.busy,
+    search.providerWaiting > 0 || search.expired || search.blocked || search.limited || search.unverified || search.busy,
   );
   const headline = query
     ? query[0].toUpperCase() + query.slice(1)
@@ -443,7 +443,7 @@ export function Catalog({
               </button>
             </div>
           )}
-          {search.extraMore.length > 0 && !search.expired && !search.blocked && !search.limited && !search.unverified && !search.busy && (
+          {search.extraMore.length > 0 && !search.providerWaiting && !search.expired && !search.blocked && !search.limited && !search.unverified && !search.busy && (
             <button
               type="button"
               className="button button-outline show-more"

@@ -161,7 +161,7 @@ export async function liveSearch(
     let cursor = page;
     // Continue the same listing. The browser never supplies a URL or a slug.
     if (resume && (page <= 1 || !section ||
-      (resume === "general" ? !section.alternate : resume !== "text" || !!section.alternate)))
+      (resume === "general" ? !section.alternate : resume !== "text" || (!!section.alternate && !section.freeText))))
       return unavailable();
     const read = () => {
       const target = resume === "text" ? undefined
@@ -170,10 +170,14 @@ export async function liveSearch(
       return request(m, q, cursor, get, document, target);
     };
     let data = await read();
-    // Only a recognized missing shelf permits a second read, never a denial.
+    // Only a recognized missing shelf permits a fallback, never a denial.
     if (data === "missing-shelf" && section && !resume) {
       resume = section.alternate ? "general" : "text";
       data = await read();
+      if (data === "missing-shelf" && resume === "general" && section.freeText && Date.now() - started < 12000) {
+        resume = "text";
+        data = await read();
+      }
     }
     if (data === "missing-shelf") return unavailable();
     if (resume === "text" && section) data.items = data.items.filter(section.matches);
