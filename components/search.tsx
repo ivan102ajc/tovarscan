@@ -10,6 +10,7 @@ import {
 } from "@/lib/mock-data";
 import { useAccess } from "./personal-access";
 import { correctQuery } from "@/lib/search";
+import { invalidEntry, searchEntry } from "@/lib/market-links";
 import { remember } from "@/lib/store";
 import { similarPhotos } from "@/lib/photo";
 import type { Marketplace } from "@/lib/types";
@@ -62,10 +63,10 @@ export function SearchBox({
     },
     [],
   );
-  const hint = correctQuery(q).toLowerCase();
+  const hint = /:\/\/|@/.test(q) ? "" : correctQuery(q).toLowerCase();
   const found = hint
     ? options.filter((s) => s.toLowerCase().includes(hint))
-    : popularQueries;
+    : q.trim() ? [] : popularQueries;
   const choices = [
     ...new Set([
       ...(hint && hint !== q.trim().toLowerCase() ? [hint] : []),
@@ -73,14 +74,19 @@ export function SearchBox({
     ]),
   ].slice(0, 6);
   function go(text: string) {
-    const value = text.trim();
     show(false);
+    const entry = searchEntry(text, selected);
+    if (!entry) {
+      tell(invalidEntry);
+      return;
+    }
+    const { query: value, sources, fromLink } = entry;
     set("");
     tell("");
     input.current?.blur();
     remember(value);
-    access.submit(value, selected);
-    const path = catalogPath(value, selected);
+    access.submit(fromLink ? "" : value, sources);
+    const path = catalogPath(value, sources);
     if (path === location.pathname + location.search)
       window.dispatchEvent(new Event("tovarscan:repeat"));
     else router.push(path);
@@ -154,14 +160,15 @@ export function SearchBox({
           aria-activedescendant={index >= 0 ? "opt" + index : undefined}
           value={q}
           aria-label="Поиск товаров"
-          placeholder="Что вы хотите найти? Например, часы или зимнюю куртку"
+          placeholder="Товар, артикул, ссылка на поиск или товар WB"
           autoComplete="off"
-          maxLength={160}
+          maxLength={2000}
           onFocus={() => {
             show(true);
             pick(-1);
           }}
           onChange={(e) => {
+            if (status === invalidEntry) tell("");
             set(e.target.value);
             show(true);
             pick(-1);

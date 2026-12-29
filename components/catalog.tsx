@@ -1,5 +1,5 @@
 "use client";
-import { marketplaceSearch } from "@/lib/market-links";
+import { invalidEntry, marketplaceSearch, searchEntry } from "@/lib/market-links";
 import { Sources } from "./app-shell";
 import { useAccess } from "./personal-access";
 import { useContext, useState, useEffect } from "react";
@@ -172,7 +172,14 @@ export function Catalog({
             )}
           </div>
           {search.categoryResults && (
-            <p className="muted">Яндекс Маркет: поиск в открытом разделе, не по всему каталогу.</p>
+            <p className="muted">
+              Яндекс Маркет: показаны результаты из открытого раздела.{" "}
+              <a className="underline" data-full-search="yandex"
+                href={marketplaceSearch("Яндекс Маркет", raw)}
+                target="_blank" rel="noopener noreferrer">
+                Искать на всём Маркете ↗
+              </a>
+            </p>
           )}
           {raw !== query && (
             <p className="muted">
@@ -191,10 +198,19 @@ export function Catalog({
           method="get"
           onSubmit={(e) => {
             e.preventDefault();
-            remember(refine.trim());
-            if (!demo) access.submit(refine.trim(), selected);
+            const entry = searchEntry(refine, selected);
+            if (!entry) {
+              const field = e.currentTarget.querySelector<HTMLInputElement>('input[name="q"]');
+              field?.setCustomValidity(invalidEntry);
+              field?.reportValidity();
+              return;
+            }
+            const {query: text, sources, fromLink} = entry;
+            remember(text);
+            if (!demo) access.submit(fromLink ? "" : text, sources);
+            if (fromLink) edit(text);
             const path =
-              catalogPath(refine.trim(), selected) + (demo ? "&demo=1" : "");
+              catalogPath(text, sources) + (demo ? "&demo=1" : "");
             if (path === location.pathname + location.search && search.live)
               search.refresh();
             else router.push(path);
@@ -207,9 +223,12 @@ export function Catalog({
           <input
             name="q"
             aria-label="Уточнить запрос"
-            maxLength={160}
+            maxLength={2000}
             value={refine}
-            onChange={(e) => edit(e.target.value)}
+            onChange={(e) => {
+              e.target.setCustomValidity("");
+              edit(e.target.value);
+            }}
             placeholder="Бренд, модель, характеристика"
           />
           <button>Уточнить</button>

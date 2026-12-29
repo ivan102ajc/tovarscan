@@ -9,6 +9,8 @@ test('Вставленная ссылка WB: извлекаем только а
   assert.deepEqual(searchEntry(url,markets),{query:'577312866',sources:['Wildberries'],fromLink:true});
   assert.deepEqual(searchEntry('https://wildberries.ru/catalog/577312866/detail.aspx/',markets),searchEntry(url,markets));
   assert.equal(searchEntry(url,['Ozon']),null);
+  assert.equal(searchEntry('WB: 577312866',markets).query,'WB: 577312866');
+  assert.equal(searchEntry('ozon.ru/search/?text=bad&tracking=123',markets),null);
   assert.deepEqual(searchEntry(' 577312866 ',markets),{query:'577312866',sources:markets,fromLink:false});
 });
 test('Ссылки на поиск пяти площадок: только фраза, без меток и номера страницы',()=>{
