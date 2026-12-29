@@ -7,6 +7,7 @@ import { siteFor, productNumber, isPhoto } from "./market-links";
 
 export type SourcePage = {
   scope?: "category";
+  nextPage?: number;
   reason?:
     | "challenge"
     | "denied"

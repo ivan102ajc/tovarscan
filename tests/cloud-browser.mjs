@@ -10,8 +10,9 @@ async function verify() {
     timeout:10000,
   });
   try {
-    for (const host of ['tovarscan.vercel.app','tovarscan-tovarscan.onreza.app']) {
-      const report = { host, live:[], paid:0, stage:'open' };
+    for (const host of ['127.0.0.1:3919']) for (const query of ['Knipex 87 01 250','кофемолка ручная керамическая','Logitech MX Master 3S']) {
+      const origin = 'http://'+host;
+      const report = {host,query,live:[],paid:0,stage:'open'};
       result.push(report);
       const context = await browser.newContext({locale:'ru-RU',viewport:{width:390,height:844},serviceWorkers:'block'});
       const page = await context.newPage();
@@ -19,7 +20,7 @@ async function verify() {
       await context.route('**/*', async r => {
         const u = new URL(r.request().url());
         if (u.pathname === '/api/search' || u.hostname.endsWith('priceapi.ru')) {report.paid++; return r.abort()}
-        if (u.origin === `https://${host}` || ['avatars.mds.yandex.net','avatars.mds.yandex.ru'].includes(u.hostname)) return r.continue();
+        if (u.origin === origin || ['avatars.mds.yandex.net','avatars.mds.yandex.ru'].includes(u.hostname)) return r.continue();
         return r.abort();
       });
       page.on('response', async res => {
@@ -30,15 +31,18 @@ async function verify() {
         }
       });
       try {
-        await page.goto(`https://${host}/`, {waitUntil:'domcontentloaded'});
+        await page.goto(origin+'/', {waitUntil:'domcontentloaded'});
         report.stage='submit';
         const field=page.locator('input[aria-label="Поиск товаров"]');
-        await field.fill('Logitech MX Master 3S');
+        await field.fill(query);
         await field.press('Enter');
         report.stage='offers';
         await page.locator('[data-live-pending="0"]').waitFor({timeout:30000});
         const cards=page.locator('.product-title');
         report.count=await cards.count();
+        report.direct=await page.locator('.source-pill a:visible').evaluateAll((as,q)=>as.filter(a=>[...new URL(a.href).searchParams.values()].includes(q)).length,query);
+        report.signin=await page.locator('dialog[open],input[type=password]:visible').count();
+        report.overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
         if(!report.count) continue;
         report.title=(await cards.first().innerText()).slice(0,100);
         report.stage='cover';
@@ -47,9 +51,9 @@ async function verify() {
         if (!href || !href.startsWith('/product/online-')) continue;
         report.stage='open-detail';
         const other=await browser.newPage({locale:'ru-RU',serviceWorkers:'block'});
-        await other.route('**/*', r=>{const u=new URL(r.request().url());if (u.pathname==='/api/search'||u.hostname.endsWith('priceapi.ru')){report.paid++;return r.abort()}return u.origin===`https://${host}` || u.hostname==='avatars.mds.yandex.net'?r.continue():r.abort()});
-        await other.goto('https://'+host+href,{waitUntil:'domcontentloaded',timeout:15000});
-        await other.locator('h1').filter({hasText:/MX Master 3S/i}).waitFor({timeout:12000});
+        await other.route('**/*', r=>{const u=new URL(r.request().url());if (u.pathname==='/api/search'||u.hostname.endsWith('priceapi.ru')){report.paid++;return r.abort()}return u.origin===origin || u.hostname==='avatars.mds.yandex.net'?r.continue():r.abort()});
+        await other.goto(origin+href,{waitUntil:'domcontentloaded',timeout:15000});
+        await other.locator('h1').filter({hasText:report.title.slice(0,30)}).waitFor({timeout:12000});
         report.detail=await other.locator('a[href^="https://market.yandex.ru/card/"]').count()>0;
         await other.close();
         report.stage='complete';
@@ -58,4 +62,14 @@ async function verify() {
     }
   } finally {await browser.close()}
 }
-verify().catch(e=>result.push({error:e.name,stage:'start'})).finally(()=>console.log(JSON.stringify(result)));
+import { spawn } from 'node:child_process';
+if (process.env.VERCEL_ENV!=='preview') throw Error('Vercel preview only');
+const server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','-H','127.0.0.1','-p','3919'],{stdio:'ignore',env:{...process.env,PRICEAPI_ENABLED:'0',PRICEAPI_KEY:''}});
+try {
+  for(let n=0;n<40;n++){
+    try {const r=await fetch('http://127.0.0.1:3919/');await r.body?.cancel();if(r.ok)break;}catch{}
+    await new Promise(resolve=>setTimeout(resolve,200));
+  }
+  await verify();
+} catch(e){result.push({error:e.name,stage:'start'})}
+finally {server.kill('SIGTERM');console.log(JSON.stringify(result));}

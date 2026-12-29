@@ -9,6 +9,9 @@ function check(key,cmd,args){
  if(key==='probe'||key==='browser')try{report[key].data=JSON.parse(r.stdout)}catch{}
  return r.status===0;
 }
+const paths=['lib/live-category.ts','lib/live-search.ts','lib/priceapi.ts','components/search-sources.tsx','components/catalog.tsx','tests/guest-query.cjs'];
+const {readFileSync}=require('node:fs');
+report.scan=paths.filter(path=>/(?:\beval\(|child_process|(?:password|secret|api_key|token)\s*=\s*["'][^"']{6,}["']|dangerouslySetInnerHTML)/i.test(readFileSync(path,'utf8')));
 const base=check('base','pnpm',['test']);
 const tests=check('guest','pnpm',['exec','tsx','--test','tests/guest-query.cjs']);
 check('probe','pnpm',['exec','tsx','tests/cloud-read.ts']);

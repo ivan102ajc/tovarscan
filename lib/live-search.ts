@@ -41,8 +41,8 @@ async function request(
   page: number,
   get: typeof fetch,
   document: (url: string) => Promise<string>,
+  section: ReturnType<typeof liveCategory>,
 ): Promise<SourcePage> {
-  const section = m === "Яндекс Маркет" ? liveCategory(q) : undefined;
   let url = section
     ? categoryUrl(section.slug) + (page > 1 ? `?page=${page}` : "")
     : marketplaceSearch(m, q) + (page > 1 ? `&page=${page}` : "");
@@ -111,6 +111,18 @@ async function request(
     if (pagination ? Number(pagination[3]) !== page : page !== 1)
       return unavailable();
     const offers = parseCategory(html, section?.category ?? "");
+    if (section && !offers.length && !pagination && page === 1 &&
+        /<title[^>]*>\s*Яндекс\s+Маркет\s*<\/title>/iu.test(html) &&
+        !/showcaptcha|smartcaptcha|captcha-container|checking your browser/i.test(html)) {
+      // Some precise shelves have no published catalog yet. Try at most one
+      // less specific shelf; the original matcher still checks every qualifier.
+      if (section.alternate) {
+        return request(m, q, page, get, document, {
+          ...section, slug: section.alternate, alternate: undefined,
+          broad: false,
+        }).then(r => ({ ...r, more: false }));
+      }
+    }
     if (section && offers.length) {
       return {
         scope: "category",
@@ -138,8 +150,22 @@ export async function liveSearch(
   document = readAliDocument,
 ): Promise<SourcePage> {
   try {
-    const data = await request(m, q, page, get, document);
-    return { ...data, more: data.more && page < maxPage };
+    const started = Date.now();
+    const section = m === "Яндекс Маркет" ? liveCategory(q) : undefined;
+    let cursor = page;
+    let data = await request(m, q, cursor, get, document, section);
+    // A public category is paged before applying e.g. colour, material or size.
+    // Only advance after a real, parsed page, never after denial or challenge.
+    while (
+      section?.broad && data.scope === "category" && data.state === "ok" &&
+      !data.items.length && data.more && cursor < maxPage &&
+      cursor < page + 2 && Date.now() - started < 7800
+    ) {
+      cursor++;
+      data = await request(m, q, cursor, get, document, section);
+    }
+    const more = data.more && cursor < maxPage;
+    return { ...data, more, ...(more && cursor !== page ? {nextPage: cursor + 1} : {}) };
   } catch (e) {
     if (e instanceof RangeError) return unavailable("oversize");
     if (e instanceof Error) {

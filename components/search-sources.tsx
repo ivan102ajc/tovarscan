@@ -157,7 +157,10 @@ export function useMarketplaceSearch(
     failed,
     partial: active && current.some((r) => r?.state === "partial"),
     more,
-    loadMore: () => more.forEach((m) => void load(m, results[m]!.page + 1)),
+    loadMore: () => more.forEach((m) => {
+      const result = results[m]!;
+      void load(m, result.nextPage ?? result.page + 1);
+    }),
     retry: () =>
       failed
         .filter((m) =>
