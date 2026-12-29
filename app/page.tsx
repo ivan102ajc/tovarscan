@@ -10,6 +10,7 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import { Cards } from "@/components/product-card";
+import { Giraffe } from "@/components/giraffe";
 import { Sources } from "@/components/app-shell";
 import {
   marketplaces,
@@ -25,21 +26,21 @@ const picks = [
     text: "От механических часов до смарт-часов с GPS",
     query: "часы",
     label: "Смотреть часы",
-    images: ["93", "106", "98"],
+    image: "106",
   },
   {
     title: "На своей волне",
     text: "Беспроводные наушники для музыки и звонков",
     query: "наушники",
     label: "Выбрать наушники",
-    images: ["100", "101"],
+    image: "101",
   },
   {
     title: "В ритме города",
     text: "Кроссовки на каждый день и для тренировок",
     query: "кроссовки",
     label: "Выбрать кроссовки",
-    images: ["88", "91"],
+    image: "91",
   },
 ];
 const tabs = ["Популярное", "Скидки", "Новинки", "Рекомендуем"];
@@ -91,7 +92,7 @@ export default function Home() {
     <div className="container home">
       <section className={"promo slide" + slide} aria-label="Подборки товаров">
         <div className="promo-text" aria-live="polite">
-          <span className="eyebrow">Подборка недели</span>
+          <span className="eyebrow">Выбор Жоры</span>
           <h1>{promo.title}</h1>
           <p>{promo.text}</p>
           <Link
@@ -102,10 +103,11 @@ export default function Home() {
             <ArrowRight size={18} />
           </Link>
         </div>
-        <div className="scene-art" key={slide} aria-hidden>
-          {promo.images.map((img) => (
-            <img key={img} src={`/p/${img}-0.webp`} alt="" />
-          ))}
+        <div className="lookout" key={slide}>
+          <div className="find-of-day" aria-hidden="true">
+            <img src={`/p/${promo.image}-0.webp`} alt="" />
+          </div>
+          <Giraffe />
         </div>
         <div className="dots">
           {picks.map((p, i) => (

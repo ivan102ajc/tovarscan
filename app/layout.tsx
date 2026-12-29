@@ -3,6 +3,7 @@ import { PersonalAccess } from "@/components/personal-access";
 import { AppShell } from "@/components/app-shell";
 import "@fontsource-variable/manrope";
 import "./globals.css";
+import "./shop.css";
 
 export const metadata: Metadata = {
   title: "ТоварСкан — товары с пяти площадок в одном поиске",

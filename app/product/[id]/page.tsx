@@ -1,6 +1,7 @@
 "use client";
 import { RestoreGuest } from "@/components/restore-guest";
 import { SizeChoice } from "@/components/size-choice";
+import { CartAction } from "@/components/cart";
 import { OfferImage } from "@/components/offer-image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -110,6 +111,7 @@ export default function Detail() {
           <p>{p.description}</p>
           <Price p={p} />
           <SizeChoice p={p} full />
+          {p.isSnapshot && <CartAction p={p} />}
           <dl>
             {Object.entries(terms).map(([k, v]) => (
               <div key={k}>

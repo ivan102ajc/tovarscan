@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { SizeChoice } from "@/components/size-choice";
 import { OfferImage } from "./offer-image";
+import { CartAction } from "./cart";
 import Link from "next/link";
 import {
   ArrowUpRight,
@@ -208,6 +209,7 @@ export function ProductCard({
             Продавец: {p.seller || "на площадке"}
           </p>
         </div>
+        {p.isSnapshot && <CartAction p={p} />}
         {p.isSnapshot ? (
           <a
             href={p.productUrl}

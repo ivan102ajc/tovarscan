@@ -2,6 +2,7 @@
 import { useSyncExternalStore, useMemo } from "react";
 import { allProducts } from "./mock-data";
 import { decodeOnline } from "./stored-offer";
+import { lineKey, parseCart, cartLimit, quantityLimit, type Line } from "./cart";
 import type { Product } from "./types";
 const event = "tovarscan:storage";
 function subscribe(notify: () => void) {
@@ -48,6 +49,22 @@ export function useList(key: string) {
       () => "[]",
     ),
   );
+}
+export function useCartLines() {
+  const raw = useSyncExternalStore(subscribe, () => read("cart"), () => "[]");
+  return useMemo(() => parseCart(parse(raw)), [raw]);
+}
+export function editCart(item: Pick<Line, "id" | "size">, operation: "add" | "plus" | "minus" | "remove") {
+  const rows = parseCart(parse(read("cart")));
+  const index = rows.findIndex((r) => lineKey(r) === lineKey(item));
+  if (index < 0) {
+    if (operation !== "add" || rows.length >= cartLimit) return;
+    rows.unshift({ id: item.id, size: item.size, quantity: 1 });
+  } else if (operation === "remove") rows.splice(index, 1);
+  else if (operation === "plus" && rows[index].quantity < quantityLimit) rows[index].quantity++;
+  else if (operation === "minus" && rows[index].quantity > 1) rows[index].quantity--;
+  else return;
+  save("cart", rows.map((r) => JSON.stringify(r)));
 }
 export function flip(key: string, id: string) {
   const items = parse(read(key));
@@ -100,6 +117,7 @@ export function keepOffers(items: Product[]) {
   if (!items.length) return;
   const old = unpack(read("online"));
   const pinned = new Set([
+    ...parseCart(parse(read("cart"))).map((r) => r.id),
     ...parse(read("favorites")),
     ...parse(read("compare")),
     ...parse(read("alerts")).map((x) => x.split(":")[0]),
@@ -124,6 +142,7 @@ export function useProducts() {
 }
 export function refreshPinned(items: Product[]) {
   const pinned = new Set([
+    ...parseCart(parse(read("cart"))).map((r) => r.id),
     ...parse(read("favorites")),
     ...parse(read("compare")),
     ...parse(read("alerts")).map((x) => x.split(":")[0]),
