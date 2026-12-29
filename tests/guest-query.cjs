@@ -207,6 +207,37 @@ test('Неизвестная модель и отказ вместо разде�
     assert.equal(result.state,'error');assert.deepEqual(seen,['/category/'+path]);
   }
 });
+test('Если оба вычисленных раздела отсутствуют, не теряем исходный запрос и страницу',async()=>{
+  const query='Микронаушник Bluetooth';
+  const seen=[];
+  const get=async url=>{
+    const u=new URL(url);seen.push(u);
+    if(u.pathname!=='/search')return missingShelf();
+    assert.equal(u.searchParams.get('text'),query);
+    const page=Number(u.searchParams.get('page')||1);
+    return listing('Микронаушник Bluetooth',page,page===1);
+  };
+  const first=await liveSearch(marketplace,query,1,get);
+  assert.equal(first.resume,'text');assert.equal(first.items.length,1);
+  const second=await liveSearch(marketplace,query,2,get,undefined,first.resume);
+  assert.equal(second.items.length,1);assert.equal(seen.at(-1).searchParams.get('page'),'2');
+  assert.equal(seen.length,4);
+  for(const status of [302,403,429]){
+    let calls=0;
+    const result=await liveSearch(marketplace,query,1,async()=>++calls===1?missingShelf():new Response('',{status}));
+    assert.equal(calls,2);assert.equal(result.state,'error');
+  }
+});
+test('Каждая площадка видна сразу даже по точной модели, сортировка по цене и отдельные предложения сохранены',()=>{
+  const {searchProducts}=require('../lib/search.ts');
+  const {markets}=require('../lib/market-links.ts');
+  const query='Logitech MX Master 3S';
+  const rows=markets.flatMap((marketplace,i)=>[0,1,2].map(n=>({marketplace,id:`${i}-${n}`,online:true,price:200+i*10+n,title:query,characteristics:{}})));
+  const results=searchProducts(rows,query);
+  assert.deepEqual(results.slice(0,markets.length).map(p=>p.marketplace),markets);
+  assert.equal(new Set(results.map(p=>p.id)).size,rows.length);
+  assert.deepEqual(searchProducts([...rows].reverse(),query,'cheap'),rows);
+});
 test('Прямая выдача: отсеиваем подмену модели и аксессуары, не сужаем обычный текст',()=>{
   const {filterDirect}=require('../lib/live-search.ts');
   const page={state:'ok',more:true,items:[
