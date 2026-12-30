@@ -14,7 +14,6 @@ function verifiedCart(suite) {
 if (process.argv[2] === 'release') {
   for (const site of ['https://tovarscan.vercel.app','https://tovarscan-tovarscan.onreza.app']) verifiedCart(result[site]);
 } else {
-  console.log('stages',Object.keys(result), 'shop', result.shop?.data?.complete, 'personal', result.personal?.data?.auto, 'cart', result.cart?.data?.stage);
   assert.deepEqual(result.scan,[]);
   assert.equal(result.ready,true);
   for (const key of ['base','arithmetic','build','types','pack','cart','shop','personal']) assert.equal(result[key].exit,0,key);
