@@ -1,1 +1,1 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","framework":null,"outputDirectory":"checks","buildCommand":"node tests/check-preview.cjs && node tests/require-checks.cjs release","regions":["arn1"]}
+{"framework":null,"outputDirectory":"checks","buildCommand":"node tests/market-flow.mjs","regions":["arn1"]}
