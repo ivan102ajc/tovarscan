@@ -6,7 +6,11 @@ mkdirSync('checks',{recursive:true});
 for(const k of ['PRICEAPI_ENABLED','PRICEAPI_KEY','TOVARSCAN_SESSION_KEY','SITE'])delete process.env[k];
 function run(key,cmd,args,site){
  const r=spawnSync(cmd,args,{encoding:'utf8',timeout:160000,maxBuffer:5000000,env:{...process.env,...(site?{SITE:site}:{})}});
- const lines=(r.stdout+'\n'+r.stderr).split('\n');
+ const lines=require('node:util').stripVTControlCharacters(r.stdout+'\n'+r.stderr).split(/\r?\n/).map(x=>x.trim());
+ if (key==='base'||key==='arithmetic') {
+  const counts=lines.filter(x=>/^(?:#|ℹ) (tests|pass|fail) \d+$/.test(x));
+  console.log(key, r.status, counts);
+ } else console.log(key, r.status);
  summary[key]={exit:r.status,checks:lines.filter(line=>/^(?:not ok |✖ |[ℹ#] (?:tests|pass|fail) \d+$|(?:[.\w/-]+)\.tsx?:\d+:\d+|Type error:|Error: |\s+\d+ !== \d+|.*error TS\d+)/u.test(line)).map(l=>l.slice(0,145)).slice(0,10)};
  try{summary[key].data=JSON.parse(r.stdout)}catch{}
  return r.status===0;
